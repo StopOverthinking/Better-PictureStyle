@@ -1,0 +1,185 @@
+# canon-pf3-studio
+
+Canon 픽처 스타일(PF3, 33³ LUT) 제작 템플릿 · Canon Style Studio GUI · 카메라 등록 도구 · 작업 스킬 문서를
+한 곳에 모은 로컬 작업 저장소입니다.
+
+- Lightroom/ACR 프리셋의 룩을 Canon 33³ 12-bit LUT PF3(정확히 434,511 bytes)로 옮기는 파이프라인
+- 대용량 Adobe Standard 기준 TIFF 4장은 저장소가 아닌 **GitHub Release 에셋**으로 관리
+- 새 PC 에서는 `setup.ps1` 한 번으로 기준 파일·가상환경을 복원
+
+---
+
+## 1. 폴더 구조
+
+```
+canon-pf3-studio/
+├─ README.md                      이 문서
+├─ setup.ps1                      새 PC 초기 복원 스크립트 (Windows PowerShell 5.1 호환)
+├─ release_assets_sha256.json     Release 에셋·CR3 사본의 크기/SHA-256 기준표
+├─ .gitignore / .gitattributes    (모든 파일 바이트 그대로 저장: 줄바꿈 자동 변환 없음)
+│
+├─ template/                      PF3 제작 템플릿 (상세: template/README.md, template/CLAUDE.md)
+│  ├─ 01_flowers.CR3 … 04_portrait.CR3        원본 RAW 4장
+│  ├─ <ID>.xmp, <ID>_AdobeStandard.xmp         사이드카 XMP 8개
+│  ├─ HaldCLUT_Identity.png                    Identity Hald (Level 8)
+│  ├─ HaldCLUT_AdobeStandard.tif               Identity Hald 의 Adobe Standard 내보내기
+│  ├─ <ID>_AdobeStandard.CR3                   [setup.ps1 이 생성] <ID>.CR3 와 바이트 동일 사본
+│  ├─ <ID>_AdobeStandard.tif                   [setup.ps1 이 다운로드] Release 에셋 (각 약 185 MiB)
+│  └─ _work/
+│     ├─ requirements.txt                      template/_work/.venv 패키지 고정 목록
+│     ├─ scripts/   (24)                       파이프라인 스크립트
+│     ├─ vendor/    (6)                        Canon 엔진 래퍼 모듈
+│     ├─ ref_pf3/                              PSE_Standard.pf3 · standard.pf3 (434,511 B 베이스)
+│     ├─ renders/   (12)                       DPP4Lib 베이스 렌더 PNG
+│     ├─ cache/aligned/ (8)                    Adobe Standard 기준본 정합 캐시 .npy
+│     └─ logs/ pack_src/ pf3/ ref_pf2/ reports/ studio_root/   (빈 작업 폴더, 실행 시 채워짐)
+│
+├─ studio/                        Canon Style Studio (upstream 로컬 수정본 스냅샷)
+│  ├─ UPSTREAM_INFO.md            upstream URL · 베이스 커밋 · 로컬 수정 파일 목록
+│  ├─ requirements.txt            GUI 의존성 (upstream)
+│  ├─ requirements-lock.txt       로컬 .venv 스냅샷 (등록 도구용 frida/capstone/pefile)
+│  ├─ requirements-build.txt      standalone 빌드용
+│  ├─ START_CANON_STYLE_STUDIO.bat
+│  └─ camera_install/ … 등
+│
+├─ camera-register/               PF3 카메라 등록 도구 (원본 그대로 보관)
+│  ├─ 0. 사용법 및 주의사항.txt
+│  ├─ 2. PF3 파일 등록 실행 (더블클릭 또는 PF3 드래그앤드롭).bat
+│  ├─ 3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat
+│  ├─ _scripts/register_pf3_cli.py
+│  └─ _logs/                      실행 로그 (커밋 제외)
+│
+└─ skills/canon-pf3-lut-workflow/SKILL.md   에이전트용 작업 워크플로우 문서
+```
+
+저장소에 **포함하지 않는** 것: 가상환경(`.venv/`), `__pycache__/`, 대용량 기준 TIFF, 중복 CR3 사본,
+실행 산출물(`_work/pf3`, `reports`, `logs`, 그 외 `cache/*`), `*_PF3_Pack/`, 등록 로그, Windows 바로가기(`.lnk`),
+Studio 런타임 데이터(`studio/app_data/`), 개인 로컬 설정(`.claude/`).
+
+---
+
+## 2. 사전 요구사항
+
+| 항목 | 용도 | 비고 |
+|---|---|---|
+| Windows 10/11 64-bit | 전체 | Canon DLL 사용 |
+| Python 3.12 | 템플릿 파이프라인 · Studio · 등록 도구 | `uv` 가 있으면 자동 설치 가능 |
+| [uv](https://docs.astral.sh/uv/) | 가상환경 생성 · 패키지 설치 (권장) | 없으면 `python -m venv` + `pip` 사용 |
+| [GitHub CLI `gh`](https://cli.github.com/) | Release 에셋 다운로드 | `gh auth login` 필요 (비공개 저장소) |
+| Canon Picture Style Editor | `EdsCFParse.dll`, DPP4Lib (PF3 판독·렌더) | 기본 경로 `C:\Program Files\Canon\Picture Style Editor` |
+| Canon Digital Photo Professional 4 | RAW 확인용 | |
+| Canon EOS Utility **3.21.11.2** | 카메라 등록 | 등록 도구가 검증된 버전 |
+| Adobe Lightroom Classic | 프리셋 적용 타깃 TIFF / Hald 내보내기 | |
+
+---
+
+## 3. 새 PC 초기 복원 (`setup.ps1`)
+
+```powershell
+git clone https://github.com/StopOverthinking/canon-pf3-studio.git
+cd canon-pf3-studio
+gh auth login                                   # 최초 1회
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+`setup.ps1` 이 하는 일:
+
+1. `template\<ID>.CR3` → `template\<ID>_AdobeStandard.CR3` 복사 후 SHA-256 검증
+2. Release `v1.0-assets` 에서 `*_AdobeStandard.tif` 4장을 `template\` 로 다운로드 후 SHA-256 검증
+   (이미 있고 해시가 일치하면 건너뜀)
+3. `template\_work\.venv`, `studio\.venv` 생성 및 requirements 설치 (`uv` 우선)
+4. 스크립트·배치 파일에 남은 로컬 기본 경로와 Canon 소프트웨어 설치 위치를 점검해 확인할 지점을 요약
+
+| 옵션 | 설명 |
+|---|---|
+| `-Repo owner/name` | Release 저장소 지정 (기본: `release_assets_sha256.json` 의 `repo`) |
+| `-Tag <tag>` | Release 태그 지정 (기본: `v1.0-assets`) |
+| `-SkipAssets` | TIFF 다운로드 생략 |
+| `-SkipVenv` | 가상환경 생성/설치 생략 |
+| `-Force` | 해시가 맞아도 다시 복사/다운로드, 가상환경 재생성 |
+
+실패 항목이 있으면 마지막에 목록을 출력하고 종료 코드 1 로 끝납니다. 여러 번 실행해도 안전합니다.
+
+### 로컬 경로 확인 (중요)
+
+`camera-register/` 와 `studio/camera_install/` 은 원본을 **수정 없이** 보관한 것이라, 원래 PC 의 절대 경로가 남아 있습니다.
+`setup.ps1` 4단계가 아래 항목을 점검하고 새 위치(권장값)를 안내하므로, 필요한 경우 직접 고쳐 사용하세요.
+
+- `camera-register\2. …bat`, `3. …bat` 의 `VENV_PY` → `<저장소>\studio\.venv\Scripts\python.exe`
+- `camera-register\_scripts\register_pf3_cli.py` 의 `STUDIO_DIR` → `<저장소>\studio`, `DEFAULT_PF3_DIR`
+- `template\_work\scripts\validate_for_camera.py` 의 `TOOL` → `<저장소>\camera-register\_scripts\register_pf3_cli.py`
+- `template\_work\scripts\common.py` 의 `PSE_DIR` (Picture Style Editor 설치 경로), `lcp.py` 의 `LCP_DIR`
+
+---
+
+## 4. 대용량 기준 TIFF 관리 (Release 에셋)
+
+- `template/<ID>_AdobeStandard.tif` 4장(각 약 185 MiB)은 GitHub 의 단일 파일 100 MB 제한 때문에
+  저장소가 아닌 Release **`v1.0-assets`** 의 에셋으로 올립니다.
+- 각 파일의 크기와 SHA-256 은 `release_assets_sha256.json` 의 `assets` 에 기록되어 있고,
+  `setup.ps1` 이 다운로드 후 반드시 대조합니다.
+- `<ID>_AdobeStandard.CR3` 는 `<ID>.CR3` 와 바이트가 100% 같으므로 저장소에 두지 않고
+  `cr3_copies` 매핑대로 `setup.ps1` 이 복사합니다.
+- 기준본을 다시 내보낸 경우: 새 파일로 Release 에셋을 교체하고, `release_assets_sha256.json` 의
+  `size_bytes`/`sha256` 를 갱신해 함께 커밋합니다. (`template/_work/cache/aligned/*.npy` 도 재생성 필요 —
+  `template/README.md` 참고)
+
+수동 다운로드:
+
+```powershell
+gh release download v1.0-assets --repo StopOverthinking/canon-pf3-studio --pattern "*_AdobeStandard.tif" --dir template
+```
+
+---
+
+## 5. PF3 제작 파이프라인 요약
+
+상세 규칙은 [`template/README.md`](template/README.md) 를 따릅니다. 기본 흐름:
+
+1. Lightroom Classic 에서 `template\<ID>.CR3`(기본 사이드카 `<ID>.xmp` 적용 상태)에 새 프리셋을 적용해
+   `template\<ID>.tif` 4장으로 내보내기 (16-bit, Adobe RGB, 무압축, 크롭 없음,
+   렌즈교정·샤프닝·색수차·색노이즈 = 0)
+2. `HaldCLUT_Identity.png` 에 같은 프리셋을 적용해 `template\HaldCLUT_Identity.tif` 로 내보내기
+3. 스크립트 실행 (`template\_work\scripts` 에서, 파이썬은 `..\.venv\Scripts\python.exe`)
+
+```
+check_env → validate_tiffs → prep_targets → register → build_T → build_lut
+          → build_pf3 --name=MyFilm_v1 → preview_grid → check_pf3 → validate_for_camera → pack
+```
+
+산출물 `template\_work\pf3\<STYLE>_LUT.pf3` 는 정확히 **434,511 bytes**, `b"PSP"` 헤더,
+`0x40001070`/`0x40001071` 33³ 12-bit 테이블을 가져야 합니다. `pack.py` 는 `template\<STYLE>_PF3_Pack\` 을 만듭니다
+(커밋 제외 대상).
+
+---
+
+## 6. Canon Style Studio GUI
+
+```powershell
+cd studio
+.\.venv\Scripts\python.exe -X faulthandler launch_guard.py
+```
+
+- 또는 `studio\START_CANON_STYLE_STUDIO.bat` 실행 (시스템 Python 을 찾아 `bootstrap.py` 로 의존성 확인 후 실행).
+- RAW 렌더링·PF3 내보내기에는 Canon Picture Style Editor 설치가 필요합니다.
+- 런타임 데이터(설정·캐시·로그)는 `studio\app_data\` 에 생기며 커밋되지 않습니다.
+- upstream 정보와 로컬 수정 내역은 [`studio/UPSTREAM_INFO.md`](studio/UPSTREAM_INFO.md) 참고.
+
+---
+
+## 7. 카메라 등록 도구 (`camera-register/`)
+
+1. 먼저 PF3 를 사전 검증합니다 (카메라 불필요):
+   ```bat
+   cd /d template\_work\scripts
+   ..\.venv\Scripts\python.exe check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3
+   ..\.venv\Scripts\python.exe validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3
+   ```
+2. 카메라 USB 연결 → EOS Utility 3 실행 → 픽처 스타일 사용자 정의 등록 창을 엽니다.
+3. `camera-register\2. PF3 파일 등록 실행 (…).bat` 에 `.pf3` 를 드래그 앤 드롭하고 안내를 따릅니다.
+4. 새 기종은 처음 한 번 `3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (…).bat` 로 확인합니다.
+
+자세한 절차·주의사항은 `camera-register\0. 사용법 및 주의사항.txt` 와 `template/README.md` 5절을 참고하세요.
+등록 도구는 `studio\.venv` (frida/capstone/pefile) 를 사용하므로 `setup.ps1` 로 가상환경을 먼저 준비하고,
+배치 파일의 `VENV_PY` 경로를 확인하세요. 실행 로그는 `camera-register\_logs\` 에 쌓이며 커밋되지 않습니다.
+EOS Utility 3 바로가기(`.lnk`)는 저장소에 없으므로 시작 메뉴에서 직접 실행합니다.

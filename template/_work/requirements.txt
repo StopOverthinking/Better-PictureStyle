@@ -1,0 +1,8 @@
+# template/_work/.venv 설치 패키지 스냅샷 (Python 3.12.10, importlib.metadata 추출, 2026-12-09)
+capstone==5.0.9
+imagecodecs==2026.11.11
+numpy==2.5.5
+pefile==2024.8.26
+pillow==13.0.0
+scipy==1.18.1
+tifffile==2026.11.26

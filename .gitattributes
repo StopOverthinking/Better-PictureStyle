@@ -1,0 +1,12 @@
+# 모든 파일을 바이트 그대로 저장/복원한다 (줄바꿈 자동 변환 금지).
+# - camera-register/, studio/ 는 원본을 그대로 복사한 opaque copy 이므로 CRLF/BOM 을 보존해야 한다.
+# - setup.ps1 은 Windows PowerShell 5.1 호환을 위해 UTF-8 BOM + CRLF 로 저장되어 있다.
+* -text
+
+# 바이너리 자산 (diff/merge 대상 아님)
+*.CR3 binary
+*.cr3 binary
+*.tif binary
+*.png binary
+*.npy binary
+*.pf3 binary

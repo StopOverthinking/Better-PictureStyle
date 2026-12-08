@@ -1,0 +1,56 @@
+# ---------------------------------------------------------------
+# canon-pf3-studio .gitignore
+# ---------------------------------------------------------------
+
+# Python / 가상환경
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# setup.ps1 다운로드 임시 폴더
+.setup_download/
+
+# 개인 로컬 설정 / OS 부산물
+.claude/
+*.lnk
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ---- template/ -------------------------------------------------
+# 대용량 기준본 TIFF (GitHub Release v1.0-assets 에셋 -> setup.ps1 이 다운로드)
+template/*_AdobeStandard.tif
+# 단, 작은 Hald 기준본은 저장소에 포함
+!template/HaldCLUT_AdobeStandard.tif
+# <ID>.CR3 와 바이트 동일한 사본 (setup.ps1 이 자동 복사)
+template/*_AdobeStandard.CR3
+# 새 프리셋 타깃 내보내기 (작업마다 사용자가 추가)
+template/0[1-4]_*.tif
+template/0[1-4]_*.acr
+template/HaldCLUT_Identity.tif
+# pack.py 산출물
+template/*_PF3_Pack/
+
+# _work 실행 산출물 (빈 폴더는 .gitkeep 으로 유지)
+template/_work/logs/*
+template/_work/pf3/*
+template/_work/reports/*
+template/_work/pack_src/*
+template/_work/ref_pf2/*
+template/_work/studio_root/*
+template/_work/cache/*
+# 기준 정합 캐시(aligned/*.npy 8개)는 추적
+!template/_work/cache/aligned/
+!template/_work/cache/aligned/**
+
+# ---- camera-register/ -------------------------------------------
+camera-register/_logs/*
+
+# ---- studio/ -----------------------------------------------------
+studio/app_data/
+studio/dist/
+studio/build/
+
+# 빈 작업 폴더 유지용
+!**/.gitkeep

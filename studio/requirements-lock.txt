@@ -1,0 +1,5 @@
+# studio/.venv 설치 패키지 스냅샷 (Python 3.12.10, importlib.metadata 추출, 2026-12-09)
+# camera-register 등록 도구(frida/capstone/pefile)가 이 가상환경을 사용한다.
+capstone==5.0.9
+frida==17.31.0
+pefile==2024.8.26
