@@ -49,6 +49,8 @@ canon-pf3-studio/
 │  ├─ _scripts/register_pf3_cli.py
 │  └─ _logs/                      실행 로그 (커밋 제외)
 │
+├─ docs/picture-bridge-analysis.md          Picture Bridge v1.1 비교 분석 · 발전 제언 문서
+│
 └─ skills/canon-pf3-lut-workflow/SKILL.md   에이전트용 작업 워크플로우 문서
 ```
 
@@ -183,3 +185,7 @@ cd studio
 등록 도구는 `studio\.venv` (frida/capstone/pefile) 를 사용하므로 `setup.ps1` 로 가상환경을 먼저 준비하고,
 배치 파일의 `VENV_PY` 경로를 확인하세요. 실행 로그는 `camera-register\_logs\` 에 쌓이며 커밋되지 않습니다.
 EOS Utility 3 바로가기(`.lnk`)는 저장소에 없으므로 시작 메뉴에서 직접 실행합니다.
+
+---
+
+**참고 분석 문서**: [`docs/picture-bridge-analysis.md`](docs/picture-bridge-analysis.md) — 외부 오픈소스 Picture Bridge v1.1 과의 PF3 생성 방식 비교 및 우선순위별(P0~P3) 발전 제언
