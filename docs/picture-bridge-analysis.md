@@ -10,6 +10,8 @@
 - 범위 제한: `camera-register/` 와 `studio/camera_install/` 의 **소스 코드는 열어 보지 않았습니다**.
   카메라 등록과 관련해서는 [`README.md`](../README.md), [`skills/canon-pf3-lut-workflow/SKILL.md`](../skills/canon-pf3-lut-workflow/SKILL.md),
   [`studio/README.md`](../studio/README.md) 같은 문서에 적힌 사실만 인용합니다.
+- 제품 방침: 이 문서는 기술 분석 문서입니다. 무엇을 만들고 만들지 않을지는 [`docs/product-direction.md`](product-direction.md)가 정하며,
+  6장 제언에는 그 방침 기준의 채택 / 비채택 상태가 표기되어 있습니다.
 
 > **근거 등급 표기**
 > - **[코드]** — 소스 코드에서 직접 확인한 사실(파일·줄 번호 표기)
@@ -453,11 +455,50 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ## 6. canon-pf3-studio 발전을 위한 우선순위별 제언
 
+> **📌 확정 제품 방침 적용 안내 (2026-12-09)**
+>
+> 이 장의 P0–P3 는 분석 시점의 기술 제언이며, 실제 채택 여부는 [`docs/product-direction.md`](product-direction.md) 의 확정 방침을 따릅니다.
+> - **단일 미션**: Canon 공식 픽처 스타일로는 불가능한 톤을 **33³ 12-bit LUT PF3(434,511 B)** 로 구현해 **실제 카메라에 넣는 것**에만 집중합니다.
+> - **Track A**: 일반 사용자용 단일 EXE — PF3 **선택 · 확인 · 등록 전용**. 호환성 자동 검사(읽기 전용) + 로컬 캐시(카메라 모델 · 펌웨어 · EOS Utility 버전). 편집 기능 없음.
+> - **Track B**: AI 에이전트 사용자용 제작 환경 — `AGENTS.md` / `CLAUDE.md` / `SKILL.md` 체계. EXE 릴리즈와 분리 배포.
+> - **Non-goals**: 사진 촬영 기능 일절 금지 · GUI 색감 편집 앱 미추가(`studio/` 는 레거시 / 참고 보관) · 범용 포맷 변환 / 타 브랜드(LUMIX 등) / DPP 호환용 근사 타협 제외.
+>
+> 각 제언 제목 아래의 **상태 배지**와 "방침 적용" 상자가 이 문서와 제품 방침 사이의 기준입니다. 본문의 기술 내용은 기록 보존을 위해 그대로 두었으며,
+> 상태 배지와 본문이 다르게 읽히면 **상태 배지가 우선**합니다. 7장 모듈 대응표의 P0–P3 표기도 같은 기준으로 읽습니다.
+
+### 6.0 제품 방침 기준 정렬 요약
+
+| 구분 | 제언 (원래 우선순위) | 상태 | 방침 기준 범위 · 이유 |
+|---|---|---|---|
+| **채택 — Track A** | P0 의 "미검증 기종은 읽기 전용 관찰 먼저" · 버전 / 펌웨어 기록 원칙 | `[Track A 일부 반영]` | Track A 호환성 자동 검사(읽기 전용) · fail-closed · 캐시 키(모델 · 펌웨어 · EOS Utility 버전)의 근거 |
+| **채택 — Track A** | P2 i18n 중 "사용자 언어로 된 UI" 원칙 | `[Track A 일부 반영]` | 신규 EXE 앱은 쉬운 한국어 안내가 기본. `studio/` 의 i18n 작업은 비채택 |
+| **채택 — Track B** | P2 하드코딩 로컬 경로 정리 (템플릿 스크립트 · `SKILL.md`) | `[Track B 채택 — 최우선]` | 타 사용자 에이전트가 자립 실행하기 위한 필수 조건 (방침 로드맵 B1) |
+| **채택 — Track B** | P0 DPP4Lib 실로드 렌더 도구 (`dpp_pf3_render.py`) | `[Track B 부분 채택 — 진단 한정]` | "카메라 전용 산출물의 알려진 한계"를 기록하는 진단용. 결과와 무관하게 33³ 규격은 바꾸지 않음 |
+| **채택 — Track B** | P2 LUT 이상 징후 · 가드레일 지표의 제작 리포트 기록 | `[Track B 부분 채택 — 리포트 한정]` | 템플릿 제작 품질 점검용 리포트만. `studio/` UI 기능은 비채택 |
+| **채택 — Track B** | P1 XMP 크리에이티브 프로필 **임포트** | `[Track B 부분 채택 — 임포트 한정 · 후순위]` | PF3 제작 재료 입력 확장이므로 미션 안. **익스포트는 비채택** |
+| **의도적 비채택** | P0 의 Studio 워커 · "PF3 Verify" 프리뷰 모드, F2–F4 실험군, 카메라 촬영 측정 단계(3단계) | `[비채택 — 제품 방침 제외]` | 편집 GUI 신규 기능 금지 · DPP 호환 근사 판별 불필요 · 사진 촬영 유도 / 기능 금지 |
+| **의도적 비채택** | P1 XMP 프로필 **익스포트** (Canon 룩 → Lightroom 프로필) | `[비채택 — 제품 방침 제외]` | 범용 포맷 변환 |
+| **의도적 비채택** | P1 33³ sRGB `.cube` / LUMIX `.cube` 내보내기 | `[비채택 — 제품 방침 제외]` | 범용 변환 · 타 브랜드 출력 |
+| **의도적 비채택** | P2 Studio LUT 배지 · Auto opacity 버튼, Studio i18n | `[비채택 — 제품 방침 제외]` | `studio/` 는 레거시 / 참고 보관, 편집 GUI 기능 추가 금지 |
+| **의도적 비채택** | P3 하이브리드 PF3 (33³ + 다항식 편집 속성) · DPP 용 분리 산출물 | `[비채택 — 제품 방침 제외]` | DPP 호환을 위한 근사 타협. 산출물은 카메라용 33³ 단일 규격 |
+
 > 경로는 모두 이 저장소 루트 기준입니다.
 > 공통 제약: `camera-register/` 와 `studio/camera_install/` 은 원본 보존 대상이므로 수정하지 않습니다.
 > `studio/` 를 수정하면 `template/_work/vendor/` 사본(`canon_engine.py`, `canon_dpp_worker.py` 등)과의 동기화 정책도 함께 정해야 합니다.
 
 ### P0 (최우선) — 생성 PF3의 DPP4 실로드 검증 도구 + 교차 리스크 실증 실험
+
+**상태**: `[Track B 부분 채택 — 진단 한정]` `[Track A 일부 반영]` `[일부 비채택 — 제품 방침 제외]`
+
+> **방침 적용** ([제품 방침 §4 · §5](product-direction.md))
+> - **채택 (Track B, 진단 한정)**: `dpp_pf3_render.py` 와 `dpp.py` 훅 재사용, F0 / F1 의 DPP4Lib · DPP4 앱 측정(아래 측정 1 · 2단계).
+>   목적은 "카메라용 33³ PF3 가 PC 현상 소프트웨어에서 다르게 보일 수 있는지"를 **알려진 한계로 기록**하는 것뿐입니다. 결과가 어떻게 나와도 산출물 규격(33³ · 434,511 B)은 바꾸지 않습니다.
+> - **Track A 반영**: "미검증 바디는 읽기 전용 관찰 모드를 먼저" 원칙과 버전 · 펌웨어 기록 항목은 Track A 의 호환성 자동 검사 · fail-closed · 캐시 키(카메라 모델 · 펌웨어 · EOS Utility 버전)의 근거가 됩니다.
+> - **비채택**: `studio/canon_dpp_worker.py` · `studio/canon_style_studio.py` 변경("PF3 Verify" 프리뷰 모드 — 편집 GUI 신규 기능 금지),
+>   F2 · F3(DPP 호환 근사 · 하이브리드 판별용 — P3 비채택으로 불필요), F4(Studio 생성 베이스 — `studio/` 레거시, 참고 기록만),
+>   판정 매트릭스 "후속" 열의 DPP 용 별도 산출물 · 하이브리드.
+> - **사진 촬영 관련**: 아래 측정 3단계(카메라 촬영 비교)는 **수행 계획에서 제외**합니다. 어떤 앱 · 스크립트도 셔터 제어나 자동 테스트 샷을 하지 않으며,
+>   실기 색 확인이 필요하면 사람이 카메라를 직접 조작합니다.
 
 **배경**
 
@@ -467,12 +508,12 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **적용 대상 파일**
 
-| 파일 | 변경 내용 |
-|---|---|
-| 새 스크립트 `template/_work/scripts/dpp_pf3_render.py` (또는 [`check_pf3.py`](../template/_work/scripts/check_pf3.py)에 `--render RAW` 옵션 추가) | 아래 구현 흐름 참고 |
-| [`template/_work/scripts/dpp.py`](../template/_work/scripts/dpp.py) | 이미 `DppSetPictureStyleFile` 을 바인딩하고 설정 직후 `hook` 을 호출하는 구조가 있으므로 재사용합니다. 훅에서 `SetPictureStyleFile(recipe, pf3)` 와 `_set_u32(0x20301, 255)` 를 실행합니다 |
-| [`studio/canon_dpp_worker.py`](../studio/canon_dpp_worker.py) | `settings["pf3_path"]` 가 있으면 enum 대신 파일을 로드하는 분기를 추가합니다(IPC `render` 명령 확장) |
-| [`studio/canon_style_studio.py`](../studio/canon_style_studio.py) | 세 번째 프리뷰 모드 **"PF3 Verify (Canon decode)"** 를 추가합니다. 내보낸 PF3를 실제로 로드해 렌더하고, Canon 33³ Preview와의 차이 맵을 보여 줍니다 |
+| 파일 | 변경 내용 | 방침 |
+|---|---|---|
+| 새 스크립트 `template/_work/scripts/dpp_pf3_render.py` (또는 [`check_pf3.py`](../template/_work/scripts/check_pf3.py)에 `--render RAW` 옵션 추가) | 아래 구현 흐름 참고 | Track B 채택 (진단 한정) |
+| [`template/_work/scripts/dpp.py`](../template/_work/scripts/dpp.py) | 이미 `DppSetPictureStyleFile` 을 바인딩하고 설정 직후 `hook` 을 호출하는 구조가 있으므로 재사용합니다. 훅에서 `SetPictureStyleFile(recipe, pf3)` 와 `_set_u32(0x20301, 255)` 를 실행합니다 | Track B 채택 (진단 한정) |
+| [`studio/canon_dpp_worker.py`](../studio/canon_dpp_worker.py) | `settings["pf3_path"]` 가 있으면 enum 대신 파일을 로드하는 분기를 추가합니다(IPC `render` 명령 확장) | 비채택 (`studio/` 레거시) |
+| [`studio/canon_style_studio.py`](../studio/canon_style_studio.py) | 세 번째 프리뷰 모드 **"PF3 Verify (Canon decode)"** 를 추가합니다. 내보낸 PF3를 실제로 로드해 렌더하고, Canon 33³ Preview와의 차이 맵을 보여 줍니다 | 비채택 (편집 GUI 신규 기능 금지) |
 
 `dpp_pf3_render.py` 의 구현 흐름:
 
@@ -484,13 +525,13 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **교차 리스크 실증 실험 프로토콜 (제안)**
 
-| 파일 | 구성 | 목적 |
-|---|---|---|
-| F0 | `PSE_Standard.pf3` 그대로 | 대조군 |
-| F1 | 현재 방식의 LUT PF3. **프로브 룩**(강한 상수 색조 이동, 예: 마젠타 +30 / 255)을 테이블에만 씀 | 가설 (a) |
-| F2 | PB 방식: identity 테이블 + 같은 프로브를 19항 다항식 / `0x40001065` 로 피팅 | 가설 (b) |
-| F3 | 하이브리드: F1의 테이블 + F2의 편집 속성 | 이중 적용 여부 (P3) |
-| F4 | Studio 생성 identity 베이스 (편집 속성 0) | 0-map 위험 |
+| 파일 | 구성 | 목적 | 방침 |
+|---|---|---|---|
+| F0 | `PSE_Standard.pf3` 그대로 | 대조군 | Track B 진단 채택 |
+| F1 | 현재 방식의 LUT PF3. **프로브 룩**(강한 상수 색조 이동, 예: 마젠타 +30 / 255)을 테이블에만 씀 | 가설 (a) | Track B 진단 채택 |
+| F2 | PB 방식: identity 테이블 + 같은 프로브를 19항 다항식 / `0x40001065` 로 피팅 | 가설 (b) | 비채택 (DPP 호환 근사) |
+| F3 | 하이브리드: F1의 테이블 + F2의 편집 속성 | 이중 적용 여부 (P3) | 비채택 (P3 비채택) |
+| F4 | Studio 생성 identity 베이스 (편집 속성 0) | 0-map 위험 | 비채택 (`studio/` 레거시, 참고 기록만) |
 
 - 프로브 룩을 쓰는 이유: 효과가 커서 "적용됨 / 무시됨 / 이중 적용"이 ΔE로 확실히 구분됩니다.
 - 모든 파일은 [`check_pf3.py`](../template/_work/scripts/check_pf3.py)를 통과해야 합니다. F2·F3의 크기는 스키마상 434,511 B가 되어야 하지만 실험할 때 확인합니다.
@@ -499,7 +540,8 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 1. **DPP4Lib**: 템플릿 RAW 4장(`template/01_flowers.CR3` … `04_portrait.CR3`)을 F0–F4로 현상하고 위 지표를 계산합니다.
 2. **DPP4 데스크톱 앱**: 같은 RAW에 F0–F4를 적용하고, 노출 0 / As Shot WB 조건에서 16-bit sRGB TIFF로 내보내 같은 지표를 계산합니다. 1단계와의 일치 여부로 **DPP4Lib가 데스크톱 앱을 대리할 수 있는지** 확인합니다.
-3. **카메라**: 검증된 흐름으로 F0–F3를 User Def. 1–3에 등록합니다.
+3. **카메라** — *[비채택 — 제품 방침 제외] 이 단계는 촬영 비교를 전제로 하므로 수행 계획에서 제외합니다. 아래는 분석 시점의 원 제안 기록입니다.*
+   검증된 흐름으로 F0–F3를 User Def. 1–3에 등록합니다.
    - R7: `camera-register/`
    - RP / R8: Studio Send to Camera
    - 고정 노출·WB, 컬러 차트 장면에서 RAW+JPEG를 촬영합니다.
@@ -514,12 +556,16 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 | F3: 어느 한쪽에서 효과 ≈ 2× | 이중 적용 | 단일 하이브리드 금지, 용도별 분리 |
 | F4: DPP 비정상 | 0-map 위험 확정 | 생성 베이스에 중립 행렬·커브 기본값 채우기 |
 
+> **방침 정렬**: 위 "후속" 열의 DPP 용 별도 산출물 · P3 하이브리드 · 용도별 분리는 **비채택**입니다.
+> 진단 결과(F0 / F1)가 어떻게 나오든 산출물은 카메라용 33³ LUT PF3 단일 규격을 유지하고, DPP 측 결과는 "PC 현상 소프트웨어에서는 같은 색이 보장되지 않음"이라는 **알려진 한계 안내**로만 반영합니다.
+
 기록할 항목:
 - DPP4 / PSE / EOS Utility 버전, `EdsCFParse.dll` / `DppCore.dll` 버전 (Studio 워커 `ping` 응답에 이미 있음)
 - 바디 펌웨어
 - 각 PF3의 SHA-256
 
 **기대 효과**: "바이트상 올바름"에서 "**소비자별 색 정합 검증**"으로 품질 게이트가 올라갑니다. P1–P3의 설계 근거(단일 파일이냐 분리냐)도 실측으로 확정됩니다.
+*(방침 정렬: 단일 파일 / 분리 여부는 제품 방침으로 이미 "카메라용 33³ 단일 규격"으로 확정되었으므로, 이 실측은 알려진 한계 기록 용도로만 씁니다.)*
 
 **구현 시 주의사항**
 
@@ -535,6 +581,12 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ### P1 — XMP Creative Profile (RGBTable) 임포트 / 익스포트 브리지
 
+**상태**: `[Track B 부분 채택 — 임포트 한정 · 후순위]` `[익스포트: 비채택 — 제품 방침 제외]`
+
+> **방침 적용** ([제품 방침 §5.3 · 로드맵 B3](product-direction.md))
+> - **채택 (Track B, 후순위)**: 크리에이티브 프로필 XMP 를 읽어 **T** 로 쓰는 템플릿 측 임포트(`xmp_profile.py` 임포트 경로, `build_T.py --from-xmp`). PF3 제작 재료의 입력 확장이므로 미션 범위 안입니다.
+> - **비채택**: XMP **익스포트**(Canon 룩 → Lightroom 프로필 배포)는 범용 포맷 변환이므로 제외합니다. `studio/canon_engine.py` 변경도 `studio/` 레거시 방침에 따라 제외합니다.
+
 **배경**
 
 - Adobe 크리에이티브 프로필은 실제 3D LUT(`crs:RGBTable`)를 담고 있어서 **손실 없이 디코드**할 수 있습니다.
@@ -543,21 +595,21 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **적용 대상 파일**
 
-| 파일 | 변경 내용 |
-|---|---|
-| 새 모듈 `template/_work/scripts/xmp_profile.py` | 아래 임포트 / 익스포트 흐름 참고 |
-| `template/_work/scripts/build_T.py` | `--from-xmp PROFILE.xmp` 옵션 추가 (Hald 단계 생략) |
-| `studio/canon_engine.py` | `parse_lut_file` 에서 `.xmp` 크리에이티브 프로필을 LUT 레이어로 받기. 최종 스택을 32³ XMP로 내보내는 기능 추가 |
+| 파일 | 변경 내용 | 방침 |
+|---|---|---|
+| 새 모듈 `template/_work/scripts/xmp_profile.py` | 아래 임포트 / 익스포트 흐름 참고 | 임포트만 Track B 채택 (후순위) |
+| `template/_work/scripts/build_T.py` | `--from-xmp PROFILE.xmp` 옵션 추가 (Hald 단계 생략) | Track B 채택 (후순위) |
+| `studio/canon_engine.py` | `parse_lut_file` 에서 `.xmp` 크리에이티브 프로필을 LUT 레이어로 받기. 최종 스택을 32³ XMP로 내보내는 기능 추가 | 비채택 (`studio/` 레거시 · 범용 변환) |
 
 `xmp_profile.py` 의 흐름:
 
 - **임포트**: XMP → base85 → zlib → `acr_table` 과 같은 본문 파서 → 선언 색공간을 sRGB 33³로 변환 → `cache/G_T33.npy` 형식의 **T**로 저장
-- **익스포트**: T → 32³ RGBTable → XMP
+- **익스포트**: T → 32³ RGBTable → XMP *(비채택 — 범용 포맷 변환)*
 
 **기대 효과**
 
 - 크리에이티브 프로필은 Lightroom 내보내기 없이 바로 PF3 제작에 쓸 수 있습니다(T 자리에 들어가고, M은 기존 것을 재사용).
-- 반대 방향으로 Canon 룩을 Lightroom 프로필로 배포할 수 있습니다.
+- 반대 방향으로 Canon 룩을 Lightroom 프로필로 배포할 수 있습니다. *(비채택 — 제품 방침 제외)*
 
 **구현 시 주의사항**
 
@@ -576,6 +628,11 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ### P1 — 33³ sRGB `.cube` 및 LUMIX `#LUMIXPHOTOSTYLE` `.cube` 내보내기
 
+**상태**: `[비채택 — 제품 방침 제외]`
+
+> **방침 적용** ([제품 방침 §5.3](product-direction.md)): Photoshop 용 일반 `.cube` 와 LUMIX 등 타 브랜드 출력은 "33³ 톤을 Canon 카메라에 넣는다"는 단일 미션 밖의
+> **범용 변환 / 타 브랜드 지원**이므로 추가하지 않습니다. 아래 본문은 분석 시점의 원 제언을 기록용으로만 보존합니다.
+
 **배경**
 
 - 지금은 PF3 외의 출력이 없어서 같은 룩을 Photoshop이나 다른 카메라로 재사용할 수 없습니다.
@@ -583,12 +640,12 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **적용 대상 파일**
 
-| 파일 | 변경 내용 |
-|---|---|
-| [`template/_work/scripts/pack.py`](../template/_work/scripts/pack.py) | `--cube` 와 `--lumix-style STD` 옵션을 추가해 팩에 `03_<NAME>_sRGB.cube` 등을 포함 |
-| `studio/canon_engine.py` / `studio/canon_style_studio.py` | 최종 효과 스택 내보내기 추가. `quantized_stack_lut` 과 같은 콜백으로 33³를 샘플링 |
+| 파일 | 변경 내용 | 방침 |
+|---|---|---|
+| [`template/_work/scripts/pack.py`](../template/_work/scripts/pack.py) | `--cube` 와 `--lumix-style STD` 옵션을 추가해 팩에 `03_<NAME>_sRGB.cube` 등을 포함 | 비채택 |
+| `studio/canon_engine.py` / `studio/canon_style_studio.py` | 최종 효과 스택 내보내기 추가. `quantized_stack_lut` 과 같은 콜백으로 33³를 샘플링 | 비채택 |
 
-**기대 효과**: 한 번 만든 룩을 PF3, Photoshop, LUMIX로 재사용할 수 있고, 팩의 활용도가 높아집니다.
+**기대 효과** *(원 제언 기록 — 비채택)*: 한 번 만든 룩을 PF3, Photoshop, LUMIX로 재사용할 수 있고, 팩의 활용도가 높아집니다.
 
 **구현 시 주의사항**
 
@@ -607,6 +664,13 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ### P2 — 콘텐츠 기반 LUT 분류기 + RAW 1–5장 안전 강도 가드레일
 
+**상태**: `[Track B 부분 채택 — 리포트 한정]` `[Studio UI: 비채택 — 제품 방침 제외]`
+
+> **방침 적용** ([제품 방침 §5.2 · 로드맵 B3](product-direction.md))
+> - **채택 (Track B, 선택)**: 템플릿 `build_lut.py` 가 최종 G 의 분류 결과와 가드레일 지표를 리포트(`lut_build.json`)에 기록해 제작 이상 징후를 감시하는 용도. 산출물 규격은 바꾸지 않습니다.
+> - **비채택**: `studio/` 의 LUT 레이어 배지 · "Auto opacity" 버튼 등 편집 GUI 기능(편집 앱 신규 기능 금지, `studio/` 레거시).
+> - 참고: 가드레일 분석용 RAW 는 기존에 보유한 RAW 파일을 쓰며, 분석을 위해 새로 촬영하도록 유도하지 않습니다.
+
 **배경**
 
 - Studio LUT 스택에 Log / 기술용 LUT가 섞여 들어오면, 불투명도를 낮추는 것으로는 고칠 수 없는 색공간 불일치가 생깁니다.
@@ -614,11 +678,11 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **적용 대상 파일**
 
-| 파일 | 변경 내용 |
-|---|---|
-| 새 모듈 `studio/lut_analysis.py` | 분류기 + 가드레일 |
-| `studio/canon_style_studio.py` | LUT 레이어 배지 (Creative / Technical / Hybrid / Uncertain + 수동 덮어쓰기), "Auto opacity · 1–5 RAW" 버튼 |
-| (선택) `template/_work/scripts/build_lut.py` | 최종 G의 분류 결과와 가드레일 지표를 `lut_build.json` 에 기록해 이상 징후를 감시 |
+| 파일 | 변경 내용 | 방침 |
+|---|---|---|
+| 새 모듈 `studio/lut_analysis.py` | 분류기 + 가드레일 | 비채택 (`studio/` 레거시). 분석 로직은 Track B 템플릿 측에 둠 |
+| `studio/canon_style_studio.py` | LUT 레이어 배지 (Creative / Technical / Hybrid / Uncertain + 수동 덮어쓰기), "Auto opacity · 1–5 RAW" 버튼 | 비채택 (편집 GUI 신규 기능 금지) |
+| (선택) `template/_work/scripts/build_lut.py` | 최종 G의 분류 결과와 가드레일 지표를 `lut_build.json` 에 기록해 이상 징후를 감시 | Track B 채택 (리포트 한정) |
 
 **기대 효과**: 잘못된 LUT 사용을 미리 경고할 수 있고, 재현 가능한 안전 강도를 출발점으로 쓸 수 있습니다.
 
@@ -633,6 +697,14 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ### P2 — `studio/` 한국어 / 영어 i18n + 하드코딩 로컬 경로 정리
 
+**상태**: `[경로 정리: Track B 채택 — 최우선]` `[i18n: Track A 일부 반영 / studio 적용은 비채택]`
+
+> **방침 적용** ([제품 방침 §3.3 · §4.2 · 로드맵 B1](product-direction.md))
+> - **채택 (Track B, 최우선)**: 템플릿 스크립트(`common.py` · `validate_for_camera.py` · `lcp.py`)와 `SKILL.md` 의 하드코딩 경로를 저장소 상대경로 · 환경변수 · 자동 탐색으로 정리.
+>   타 사용자 에이전트가 자립 실행하기 위한 필수 조건입니다. `camera-register/` · `studio/camera_install/` 은 원본 보존 원칙대로 수정하지 않습니다.
+> - **Track A 반영**: "사용자 언어로 된 쉬운 UI" 원칙은 신규 EXE 앱의 기본 요건(쉬운 한국어 안내)으로 반영합니다.
+> - **비채택**: `studio/i18n.py` · `studio/canon_style_studio.py` · `studio/project_state.py` 의 i18n 작업(`studio/` 레거시, 편집 GUI 개선 대상 아님).
+
 **배경**
 
 - Studio UI는 영문 하드코딩이라 한국어 사용자의 진입 장벽이 됩니다.
@@ -645,15 +717,15 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **적용 대상 파일**
 
-| 파일 | 변경 내용 |
-|---|---|
-| 새 모듈 `studio/i18n.py` | `ko` / `en` 카탈로그와 `tr(key)` |
-| `studio/canon_style_studio.py` | 문자열을 키로 치환 |
-| `studio/project_state.py` | 언어 설정을 `settings.json` 에 저장 |
-| `template/_work/scripts/common.py` | `PSE_DIR = os.environ.get("CANON_PSE_DIR")` 를 우선하고, 없으면 `studio/canon_runtime.discover_pse()` 를 재사용해 자동 탐색 |
-| `template/_work/scripts/validate_for_camera.py` | `TOOL` 을 `ROOT.parent / "camera-register/_scripts/register_pf3_cli.py"` 로 바꾸고 환경변수로 재정의할 수 있게 함 |
-| `template/_work/scripts/lcp.py` | `LCP_DIR` 환경변수화 |
-| `skills/canon-pf3-lut-workflow/SKILL.md` | 저장소 상대경로로 갱신 |
+| 파일 | 변경 내용 | 방침 |
+|---|---|---|
+| 새 모듈 `studio/i18n.py` | `ko` / `en` 카탈로그와 `tr(key)` | 비채택 (`studio/` 레거시) |
+| `studio/canon_style_studio.py` | 문자열을 키로 치환 | 비채택 (`studio/` 레거시) |
+| `studio/project_state.py` | 언어 설정을 `settings.json` 에 저장 | 비채택 (`studio/` 레거시) |
+| `template/_work/scripts/common.py` | `PSE_DIR = os.environ.get("CANON_PSE_DIR")` 를 우선하고, 없으면 `studio/canon_runtime.discover_pse()` 를 재사용해 자동 탐색 | Track B 채택 |
+| `template/_work/scripts/validate_for_camera.py` | `TOOL` 을 `ROOT.parent / "camera-register/_scripts/register_pf3_cli.py"` 로 바꾸고 환경변수로 재정의할 수 있게 함 | Track B 채택 |
+| `template/_work/scripts/lcp.py` | `LCP_DIR` 환경변수화 | Track B 채택 |
+| `skills/canon-pf3-lut-workflow/SKILL.md` | 저장소 상대경로로 갱신 | Track B 채택 |
 
 **기대 효과**
 
@@ -673,6 +745,12 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 ### P3 — 하이브리드 PF3 (33³ 테이블 + 편집 속성 동시 수록) 호환성 실험과 배포 정책 확정
 
+**상태**: `[비채택 — 제품 방침 제외]`
+
+> **방침 적용** ([제품 방침 §1 · §5.3](product-direction.md)): 하이브리드 PF3 와 DPP 용 분리 산출물(`02_<NAME>_DPP.pf3`)은 **DPP 호환을 위한 다항식 근사 타협**이므로 추가하지 않습니다.
+> 배포 정책은 이미 "카메라용 33³ LUT PF3(434,511 B) 단일 규격"으로 확정되었습니다. 편집 속성을 바꾸면 검증된 등록 흐름의 재검증 부담도 생기므로 미션 집중 원칙과도 맞지 않습니다.
+> 아래 본문은 분석 시점의 원 제언을 기록용으로만 보존합니다.
+
 **배경**
 
 - P0 결과에 따라 "카메라는 테이블, DPP는 편집 속성"이 확정되면, 한 파일에 둘 다 담는 하이브리드로 **양쪽 소비자를 모두 만족**시킬 수 있습니다.
@@ -688,7 +766,8 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 | `template/_work/scripts/check_pf3.py` | 하이브리드 여부와 편집 속성 요약을 리포트 |
 | (P0 도구) `dpp_pf3_render.py` | 이중 적용 판별 |
 
-**기대 효과**: 파일 하나로 카메라와 DPP4 일괄 현상을 모두 지원할 수 있고, 사용자 혼란(DPP에서 룩이 안 보이는 문제)이 사라집니다.
+**기대 효과** *(원 제언 기록 — 비채택)*: 파일 하나로 카메라와 DPP4 일괄 현상을 모두 지원할 수 있고, 사용자 혼란(DPP에서 룩이 안 보이는 문제)이 사라집니다.
+*(방침 정렬: 이 혼란은 Track A 의 "PC 현상 소프트웨어에서는 같은 색이 보장되지 않음" 안내로 다룹니다.)*
 
 **구현 시 주의사항**
 

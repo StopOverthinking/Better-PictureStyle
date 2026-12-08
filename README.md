@@ -49,7 +49,9 @@ canon-pf3-studio/
 │  ├─ _scripts/register_pf3_cli.py
 │  └─ _logs/                      실행 로그 (커밋 제외)
 │
-├─ docs/picture-bridge-analysis.md          Picture Bridge v1.1 비교 분석 · 발전 제언 문서
+├─ docs/
+│  ├─ product-direction.md                  확정 제품 방침 (단일 미션 · Track A/B · Non-goals · 로드맵)
+│  └─ picture-bridge-analysis.md            Picture Bridge v1.1 비교 분석 · 발전 제언 (6장: 방침 기준 채택/비채택 표기)
 │
 └─ skills/canon-pf3-lut-workflow/SKILL.md   에이전트용 작업 워크플로우 문서
 ```
@@ -188,4 +190,19 @@ EOS Utility 3 바로가기(`.lnk`)는 저장소에 없으므로 시작 메뉴에
 
 ---
 
-**참고 분석 문서**: [`docs/picture-bridge-analysis.md`](docs/picture-bridge-analysis.md) — 외부 오픈소스 Picture Bridge v1.1 과의 PF3 생성 방식 비교 및 우선순위별(P0~P3) 발전 제언
+## 참고 문서
+
+**제품 방침 (확정)**: [`docs/product-direction.md`](docs/product-direction.md) — 이 저장소의 최상위 방침. 요약:
+
+- **단일 미션**: Canon 공식 픽처 스타일로는 불가능한 톤을 33³ 12-bit LUT PF3(434,511 B)로 구현해 실제 Canon 카메라에 넣는 것에만 집중
+- **Track A — 일반 사용자용 단일 EXE 앱**: PF3 선택 · 확인 · 카메라 등록 전용. 카메라 연결 시 읽기 전용 호환성 자동 검사,
+  결과를 로컬에 캐시(카메라 모델 · 펌웨어 · EOS Utility 버전이 모두 같으면 검사 생략). 색감 편집 기능 없음
+  ([방침 3장](docs/product-direction.md#3-track-a-상세-원칙-pf3-선택--확인--등록-전용-exe-앱))
+- **Track B — AI 에이전트 사용자용 제작 환경**: `AGENTS.md` / `CLAUDE.md` / `SKILL.md` 체계로 33³ LUT PF3 제작 · 검증. EXE 릴리즈와 분리 배포
+  ([방침 4장](docs/product-direction.md#4-track-b-상세-원칙-ai-에이전트용-pf3-제작-문서-및-환경))
+- **명시적 비목표**: 사진 촬영 기능 일절 금지 · GUI 색감 편집 앱 미추가(`studio/` 는 레거시 / 참고 보관) · 범용 포맷 변환 / 타 브랜드 / DPP 호환용 근사 타협 제외
+  ([방침 5장](docs/product-direction.md#5-명시적-비목표-hard-non-goals))
+
+**참고 분석 문서**: [`docs/picture-bridge-analysis.md`](docs/picture-bridge-analysis.md) — 외부 오픈소스 Picture Bridge v1.1 과의 PF3 생성 방식 비교 및 우선순위별(P0~P3) 발전 제언.
+6장 제언은 제품 방침 기준의 채택(Track A / Track B) / 의도적 비채택 상태로 정렬되어 있습니다
+([6장 요약표](docs/picture-bridge-analysis.md#60-제품-방침-기준-정렬-요약)).
