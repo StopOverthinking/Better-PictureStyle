@@ -59,7 +59,8 @@ canon-pf3-studio/
 │
 ├─ docs/
 │  ├─ product-direction.md                  확정 제품 방침 (단일 미션 · Track A/B · Non-goals · 로드맵)
-│  └─ picture-bridge-analysis.md            Picture Bridge v1.1 비교 분석 · 발전 제언 (6장: 방침 기준 채택/비채택 표기)
+│  ├─ picture-bridge-analysis.md            Picture Bridge v1.1 비교 분석 · 발전 제언 (6장: 방침 기준 채택/비채택 표기)
+│  └─ test-pc-handoff.md                    테스트 PC(Canon SW · 실파일 보유) 실환경 검증 인수인계 체크리스트
 │
 └─ skills/canon-pf3-lut-workflow/SKILL.md   Track B 에이전트 워크플로우 스킬 문서
 ```
