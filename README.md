@@ -14,12 +14,30 @@
 
 **준비물**: Windows 10/11 · Canon EOS Utility 3 · USB 케이블
 
-1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-a-v1.0.0)에서 `BetterPictureStyle.exe` 를 받아 실행합니다.
-2. `.pf3` 또는 `.cube` 파일을 선택합니다.
-3. 강도 · 밝기 · 대비 · 채도를 취향대로 조정하고 호환성 확인을 합니다.
-4. 카메라를 USB 로 연결하고 EOS Utility 3 를 연 뒤, 앱의 안내에 따라 등록합니다.
+1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/latest)에서 `BetterPictureStyle.exe` 를 받아 실행합니다.
+2. 카메라를 USB 로 연결하고 EOS Utility 3 를 열면, 앱이 자동으로 감지해 호환성 확인을 진행합니다(이미 확인된 카메라는 건너뜁니다).
+3. `.pf3` 또는 `.cube` 파일을 선택하고 강도 · 밝기 · 대비 · 채도를 취향대로 조정합니다.
+4. 앱의 안내에 따라 카메라의 사용자 설정 1~3 슬롯에 등록합니다.
 
 자세한 사용법은 [`app/USER_GUIDE.md`](app/USER_GUIDE.md) 를 참고하세요.
+
+---
+
+## 기본 제공 픽처 스타일 (`.pf3` 컬렉션)
+
+바로 내려받아 Better Picture Style 앱으로 카메라에 넣을 수 있는 33³ 3D LUT 픽처 스타일 모음입니다.
+바이너리 파일은 저장소 용량을 가볍게 유지하기 위해 [전용 릴리스(`pf3-collection`)](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/pf3-collection)에서 배포합니다.
+
+- **전체 한 번에 받기**: [`BetterPictureStyle_PF3_Collection.zip`](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/BetterPictureStyle_PF3_Collection.zip)
+- **릴리스 페이지 · 업데이트 이력**: [`pf3-collection`](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/pf3-collection) · 폴더 안내: [`pf3/README.md`](pf3/README.md)
+
+| 픽처 스타일 | 파일명 | 바로 받기 |
+|---|---|---|
+| Aerochrome 16 | `Aerochrome_16_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Aerochrome_16_LUT.pf3) |
+| Agfa Ultra 100 | `Agfa Ultra100_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Agfa.Ultra100_LUT.pf3) |
+| Ilford Delta 400 | `Ilford Delta 400_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Ilford.Delta.400_LUT.pf3) |
+| Polaroid 669 | `Polaroid669_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Polaroid669_LUT.pf3) |
+| Portra 400 | `Portra400_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Portra400_LUT.pf3) |
 
 ---
 
@@ -55,7 +73,7 @@
 ## 자주 묻는 질문 (FAQ)
 
 **어떤 카메라에서 쓸 수 있나요?**
-EOS R7 · R50 V 에서 검증되었으며, PF3 픽처 스타일을 지원하는 다른 Canon EOS 카메라도 사용할 수 있습니다. 처음 연결하는 기종은 앱의 호환성 확인(또는 읽기 전용 안전 확인)을 먼저 거친 뒤 등록합니다.
+EOS R7 · R50 V 에서 검증되었으며, 호환성 확인을 통과하는 다른 Canon EOS 카메라에서도 사용할 수 있습니다. 처음 연결하는 기종은 쓰기가 차단된 안전 확인을 먼저 거치며, 미지원 기종은 카메라에 아무것도 기록하지 않고 차단됩니다.
 
 **왜 Canon 프로그램을 따로 설치해야 하나요?**
 카메라 연결(EOS Utility 3)과 픽처 스타일 파일 생성(Picture Style Editor)에 각자의 PC 에 설치된 공식 프로그램을 활용합니다.
@@ -120,3 +138,7 @@ template\_work\.venv\Scripts\python.exe template\_work\scripts\build_track_b_rel
 이 프로젝트는 Canon Inc. 및 Adobe Inc. 와 관련 없는 독립적인 비공식 오픈소스 프로젝트입니다.
 Canon, EOS, Picture Style, Lightroom 등 모든 상표는 각 소유자의 자산입니다.
 Canon 소프트웨어(EOS Utility, Picture Style Editor 등)는 사용자가 공식 경로로 별도 설치해 사용합니다.
+
+---
+
+이 프로젝트는 100% 바이브코딩(Vibe Coding)으로 제작되었습니다.
