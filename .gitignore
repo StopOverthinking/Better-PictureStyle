@@ -52,5 +52,9 @@ studio/app_data/
 studio/dist/
 studio/build/
 
+# ---- app/ --------------------------------------------------------
+app/dist/
+app/build/
+
 # 빈 작업 폴더 유지용
 !**/.gitkeep
