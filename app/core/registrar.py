@@ -824,6 +824,40 @@ def classify_registration_exception(exc: BaseException) -> str:
     return "register_failed"
 
 
+# Events meaning EOS Utility 3 (or our attachment to it) is gone.
+_EXIT_EVENT_KINDS = frozenset({"process_terminated", "detached", "eos_exited"})
+
+# Bounded waits per stage (seconds; None = no stage limit).
+# - WAITING_EU3_FILE (user picks the file) and COMPILED_WAIT_OK (user presses OK) have NO default
+#   limit on purpose: timing out closes the installer, which removes the safety hook while EU3's
+#   registration window may still be open with our file chosen; a late OK would then write with
+#   no guard. EU3 exit / detach / attach failure are covered by the watchdog and hook events, and
+#   the user can always cancel. Callers/tests may still opt in via ``stage_timeouts``
+#   (-> ``register_wait_timeout``).
+# - REGISTERING starts after the compiler/transport byte match, i.e. EU3 is already sending a
+#   < 0.5 MB payload over USB, which takes seconds; a much longer silence means something went
+#   wrong, and the outcome on the camera is then unknown (``register_outcome_unknown``).
+# WAITING_EU3_READY is bounded by ``ready_timeout`` (connect()).
+DEFAULT_STAGE_TIMEOUTS: Mapping[RegistrationStage, Optional[float]] = {
+    RegistrationStage.WAITING_EU3_FILE: None,
+    RegistrationStage.COMPILED_WAIT_OK: None,
+    RegistrationStage.REGISTERING: 90.0,
+}
+# EU3 visibly running but the hook never reported ``attached`` (e.g. EU3 runs elevated or an
+# antivirus blocks injection): fail early instead of waiting out ``ready_timeout``.
+DEFAULT_ATTACH_TIMEOUT = 15.0
+DEFAULT_PROCESS_POLL_INTERVAL = 1.0
+_PROCESS_MISSES_TO_FAIL = 2          # consecutive "not running" reads (one bad snapshot is not exit)
+_ABORT_EVENT = "__registration_abort__"   # internal queue sentinel, never emitted by the hook
+# Failure codes that, once EU3 is writing (REGISTERING), leave the camera state unknown.
+_UNKNOWN_IF_REGISTERING = frozenset({"eos_utility_not_running", "register_hook_error"})
+
+
+def _is_frida_log_message(event: dict) -> bool:
+    text = str(event.get("error", ""))
+    return "'type': 'log'" in text or '"type": "log"' in text
+
+
 def classify_registration_event(event: dict) -> tuple[Optional[RegistrationStage], Optional[str]]:
     """Hook event -> (next stage, error code). (None, None) = not relevant."""
     kind = event.get("type")
@@ -839,8 +873,15 @@ def classify_registration_event(event: dict) -> tuple[Optional[RegistrationStage
         return RegistrationStage.FAILED, "register_verify_failed"
     if kind == "hook_error":
         return RegistrationStage.FAILED, "canon_software_unusable"
-    if kind in ("process_terminated", "detached", "eos_exited"):
+    if kind in _EXIT_EVENT_KINDS:
         return RegistrationStage.FAILED, "eos_utility_not_running"
+    if kind == "frida_error":
+        # Any non-"send" Frida message (agent script exception) or a failed RPC toggle: the
+        # safety hook can no longer be trusted, so stop (fail-closed). Plain console logs are not
+        # errors; the agent does not log today, but tolerate them if it ever does.
+        if _is_frida_log_message(event):
+            return None, None
+        return RegistrationStage.FAILED, "register_hook_error"
     if kind == "install_error":
         reason = str(event.get("reason") or event.get("error") or "").lower()
         if any(word in reason for word in ("disconnect", "device", "not connected", "session")):
@@ -867,8 +908,30 @@ class RegistrationSession:
                  work_dir: Optional[Path] = None, event_timeout: Optional[float] = None,
                  ready_timeout: float = 300.0, process_running_fn: Optional[Callable[[], bool]] = None,
                  preload_fn: Optional[PreloadFn] = None,
-                 autofill_factory: Optional[Callable[..., object]] = None):
+                 autofill_factory: Optional[Callable[..., object]] = None,
+                 stage_timeouts: Optional[Mapping[RegistrationStage, Optional[float]]] = None,
+                 attach_timeout: Optional[float] = DEFAULT_ATTACH_TIMEOUT,
+                 process_poll_interval: float = DEFAULT_PROCESS_POLL_INTERVAL):
         real_runtime = hook_factory is None
+        # Process watchdog: the real EU3 check accompanies the real hook only; tests inject theirs.
+        if process_running_fn is not None:
+            self._liveness_fn: Optional[Callable[[], bool]] = process_running_fn
+        elif real_runtime:
+            from app.core.camera_detect import is_process_running
+            self._liveness_fn = is_process_running
+        else:
+            self._liveness_fn = None
+        timeouts: dict[RegistrationStage, Optional[float]] = dict(DEFAULT_STAGE_TIMEOUTS)
+        timeouts.update(stage_timeouts or {})
+        self.stage_timeouts = timeouts
+        self.attach_timeout = attach_timeout
+        self.process_poll_interval = float(process_poll_interval)
+        self._stage_since = time.monotonic()
+        self._abort: Optional[tuple[str, str]] = None      # (error code, detail): first one wins
+        self._in_event_loop = False
+        self._connect_started: Optional[float] = None
+        self._attached_seen = False
+        self._finished = threading.Event()
         # Real preload / autofill only accompany the real EU3 hook (fakes never reach EU3).
         self.preload_fn = preload_fn if preload_fn is not None else (_default_preload_fn if real_runtime else None)
         self.autofill_factory = autofill_factory if autofill_factory is not None else (
@@ -923,7 +986,7 @@ class RegistrationSession:
         self._stop_autofill()
         self._events.put(None)                       # wake the event loop
         with self._lock:
-            installer = self._installer
+            installer, self._installer = self._installer, None    # close exactly once
             started = self._started
         if installer is not None:
             self._close_installer(installer)         # interrupts a pending connect()
@@ -940,6 +1003,8 @@ class RegistrationSession:
             with self._lock:
                 if self.stage in TERMINAL_STAGES:
                     return
+                if stage is not self.stage:
+                    self._stage_since = time.monotonic()
                 self.stage = stage
             if detail:
                 log.info("registration %s (%s): %s", stage.value, error_code, detail)
@@ -968,6 +1033,7 @@ class RegistrationSession:
     def _finish(self, stage: RegistrationStage, error_code: Optional[str] = None, detail: str = "") -> None:
         self._stop_autofill()
         self._emit(stage, error_code, detail)
+        self._finished.set()                         # stops the watchdog
         with self._lock:
             installer, self._installer = self._installer, None
         if installer is not None:
@@ -1001,9 +1067,85 @@ class RegistrationSession:
     def _on_hook_event(self, event: dict) -> None:
         # Called from the hook's thread: hand over to the session thread.
         event = dict(event or {})
-        if event.get("type") == "attached":
+        kind = event.get("type")
+        if kind == "attached":
+            with self._lock:
+                self._attached_seen = True
             self._on_attached(event.get("pid"))
         self._events.put(event)
+        # Before the event loop runs, connect()/prepare_and_arm() may block for minutes: a fatal
+        # hook event must interrupt them (the event loop handles the queued event itself).
+        if kind in _EXIT_EVENT_KINDS or kind == "frida_error":
+            stage, code = classify_registration_event(event)
+            if stage is RegistrationStage.FAILED and code:
+                if kind == "frida_error":
+                    log.warning("registration hook reported a Frida error: %s", event.get("error"))
+                self._abort_session(code, f"event {kind}: {event.get('reason') or event.get('error') or ''}",
+                                    close_async=True)
+            elif kind == "frida_error":
+                log.info("registration hook message: %s", event.get("error"))
+
+    # -- watchdog / abort ---------------------------------------------------------
+    def _take_installer(self):
+        with self._lock:
+            installer, self._installer = self._installer, None
+        return installer
+
+    def _abort_session(self, error_code: str, detail: str, *, close_async: bool = False) -> None:
+        """Record a fatal condition once; interrupt a blocking connect/arm; wake the event loop."""
+        with self._lock:
+            if self._abort is not None or self.stage in TERMINAL_STAGES:
+                return
+            self._abort = (error_code, detail)
+            in_loop = self._in_event_loop
+        log.warning("registration aborting (%s): %s", error_code, detail)
+        self._events.put({"type": _ABORT_EVENT})
+        if in_loop:
+            return                                    # _finish closes the installer
+        installer = self._take_installer()
+        if installer is None:
+            return
+        if close_async:
+            # Hook callbacks run on Frida's threads: never detach from inside them.
+            threading.Thread(target=self._close_installer, args=(installer,),
+                             name="cbps-registration-abort", daemon=True).start()
+        else:
+            self._close_installer(installer)
+
+    def _process_running(self) -> Optional[bool]:
+        fn = self._liveness_fn
+        if fn is None:
+            return None
+        try:
+            return bool(fn())
+        except Exception:  # noqa: BLE001 - unknown is not "exited"
+            log.debug("EU3 process check failed", exc_info=True)
+            return None
+
+    def _watchdog(self) -> None:
+        """EU3 exit -> FAILED promptly; EU3 running but never attached -> early specific failure."""
+        misses = 0
+        while not self._finished.wait(self.process_poll_interval):
+            running = self._process_running()
+            if running is False:
+                misses += 1
+                if misses >= _PROCESS_MISSES_TO_FAIL:
+                    self._abort_session("eos_utility_not_running", "EOS Utility 3 process exited (watchdog)")
+                    return
+                continue
+            misses = 0
+            with self._lock:
+                started, attached = self._connect_started, self._attached_seen
+            if (running and started is not None and not attached and self.attach_timeout is not None
+                    and time.monotonic() - started >= self.attach_timeout):
+                self._abort_session("eos_utility_attach_failed",
+                                    f"EOS Utility 3 running but not attached after {self.attach_timeout}s")
+                return
+
+    def _start_watchdog(self) -> None:
+        if self._liveness_fn is None:
+            return
+        threading.Thread(target=self._watchdog, name="cbps-registration-watchdog", daemon=True).start()
 
     # -- compiler preload + file dialog autofill --------------------------------
     def _on_attached(self, pid: object) -> None:
@@ -1079,32 +1221,43 @@ class RegistrationSession:
             with self._lock:
                 self._installer = installer
             self._check_cancel()
+            self._start_watchdog()
             # EU3 loads the Canon compiler only when its registration window is used, so wait
             # here (cancellable, generous timeout) instead of the hook's short internal wait.
             connect = getattr(installer, "connect", None)
             if callable(connect):
                 self._emit(RegistrationStage.WAITING_EU3_READY)
+                with self._lock:
+                    self._connect_started = time.monotonic()
                 try:
                     connect(timeout=self.ready_timeout, launch_if_missing=False)
                 except Exception as exc:  # noqa: BLE001
                     self._check_cancel()
+                    if self._finish_if_aborted(exc, "connect"):
+                        return
                     self._finish(RegistrationStage.FAILED, self._classify_connect_failure(exc),
                                  f"connect failed: {type(exc).__name__}: {exc}")
                     return
+                finally:
+                    with self._lock:
+                        self._connect_started = None
                 self._check_cancel()
             try:
                 installer.prepare_and_arm(self.prepared_path, self.slot, self.style_name,
                                           self.work_dir, launch_eos=False)
             except Exception as exc:  # noqa: BLE001
                 self._check_cancel()
+                if self._finish_if_aborted(exc, "arm"):
+                    return
                 self._finish(RegistrationStage.FAILED, classify_registration_exception(exc),
                              f"arm failed: {type(exc).__name__}: {exc}")
                 return
             self._check_cancel()
             with self._lock:
                 self.autofill_status = None          # a preload hint no longer applies
-            self._emit(RegistrationStage.WAITING_EU3_FILE)
-            self._start_autofill(installer)
+            if self._abort is None:
+                self._emit(RegistrationStage.WAITING_EU3_FILE)
+                self._start_autofill(installer)
             self._event_loop()
         except _Cancelled:
             self._finish(RegistrationStage.CANCELLED)
@@ -1129,19 +1282,72 @@ class RegistrationSession:
                 pass
         return code
 
+    def _finish_if_aborted(self, exc: BaseException, what: str) -> bool:
+        with self._lock:
+            abort = self._abort
+        if abort is None:
+            return False
+        code, detail = abort
+        self._finish(RegistrationStage.FAILED, code, f"{detail} ({what}: {type(exc).__name__}: {exc})")
+        return True
+
+    def _next_wait(self) -> tuple[Optional[float], bool]:
+        """(seconds to wait for the next event or None = forever, True if the stage limit binds)."""
+        with self._lock:
+            stage, since = self.stage, self._stage_since
+        limit = self.stage_timeouts.get(stage)
+        stage_left = None if limit is None else max(0.0, since + float(limit) - time.monotonic())
+        idle = self.event_timeout
+        if stage_left is None:
+            return idle, False
+        if idle is None or stage_left <= idle:
+            return stage_left, True
+        return idle, False
+
+    def _on_wait_timeout(self, stage_limit: bool) -> None:
+        stage = self.stage
+        if stage is RegistrationStage.REGISTERING:
+            # EU3 passed our checks and started writing; we cannot know whether it finished.
+            self._finish(RegistrationStage.FAILED, "register_outcome_unknown",
+                         "timed out while EOS Utility was writing to the camera")
+        elif stage_limit:
+            self._finish(RegistrationStage.FAILED, "register_wait_timeout",
+                         f"stage {stage.value} exceeded {self.stage_timeouts.get(stage)}s")
+        else:
+            self._finish(RegistrationStage.FAILED, "register_failed", "timed out waiting for EOS Utility")
+
+    def _failure_code_for_stage(self, error_code: Optional[str]) -> Optional[str]:
+        if self.stage is RegistrationStage.REGISTERING and error_code in _UNKNOWN_IF_REGISTERING:
+            return "register_outcome_unknown"
+        return error_code
+
     def _event_loop(self) -> None:
+        with self._lock:
+            self._in_event_loop = True
         while True:
+            timeout, stage_limit = self._next_wait()
             try:
-                event = self._events.get(timeout=self.event_timeout)
+                event = self._events.get(timeout=timeout)
             except queue.Empty:
-                self._finish(RegistrationStage.FAILED, "register_failed", "timed out waiting for EOS Utility")
+                self._on_wait_timeout(stage_limit)
                 return
             self._check_cancel()
             if event is None:
                 continue
+            if event.get("type") == _ABORT_EVENT:
+                with self._lock:
+                    abort = self._abort
+                if abort is not None:
+                    code, detail = abort
+                    self._finish(RegistrationStage.FAILED, self._failure_code_for_stage(code), detail)
+                    return
+                continue
             stage, error_code = classify_registration_event(event)
             if stage is None:
                 continue
+            if stage is RegistrationStage.FAILED and (event.get("type") in _EXIT_EVENT_KINDS
+                                                      or event.get("type") == "frida_error"):
+                error_code = self._failure_code_for_stage(error_code)
             self._stop_autofill()                    # EU3 has the file: the dialog step is over
             if stage is RegistrationStage.DONE:
                 slot = event.get("slot")

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -59,6 +60,10 @@ SAMPLES_DIR = resources.samples_dir()
 PREVIEW_MAX_SIDE = 960
 CLOSE_WAIT_SECONDS = 3.0
 PROBE_CLOSE_WAIT_SECONDS = 1.0
+SAVE_CLOSE_WAIT_SECONDS = 3.0  # a save in flight gets this long to finish writing on close
+
+# Background file jobs (.pf3 / .cube open and adjusted .pf3 save)
+FILE_JOB_LOAD, FILE_JOB_SAVE = "load", "save"
 
 # Pages of the central stack / steps of the top stepper (0-based)
 PAGE_PREPARE, PAGE_COMPAT, PAGE_EDITOR = 0, 1, 2
@@ -305,6 +310,10 @@ class MainWindow(QMainWindow):
     _compat_finished_sig = Signal(object, object)
     # Connection probe worker -> UI thread. Payload: (probe token, ConnectionStatus)
     _probe_finished_sig = Signal(object, object)
+    # File job worker -> UI thread. Payload: (job token, kind, (result, error))
+    _file_job_finished_sig = Signal(object, object, object)
+    # Public, UI thread: a load / save finished and its result was applied. (kind, ok)
+    file_job_finished = Signal(str, bool)
 
     def __init__(self, parent: Optional[QWidget] = None, *,
                  compat_run_factory: Optional[CompatRunFactory] = None,
@@ -358,6 +367,11 @@ class MainWindow(QMainWindow):
         self._abandoned_runs: list[object] = []  # cancelled checks still detaching (waited on close)
 
         self._doc: Optional[lut_math.LutDocument] = None
+        # Background open / save (single slot; a newer load supersedes an older one)
+        self._file_job_token: Optional[object] = None
+        self._file_job_kind: Optional[str] = None
+        self._file_job_thread: Optional[threading.Thread] = None
+        self._file_job_finished_sig.connect(self._on_file_job_finished)
         self._sample_paths: list[Path] = sorted(SAMPLES_DIR.glob("sample_*.jpg"))
         self._thumb_buttons: list[QPushButton] = []
         self._source_rgb: Optional[np.ndarray] = None
@@ -627,6 +641,7 @@ class MainWindow(QMainWindow):
 
         # 1. File dropzone (shown when no file loaded)
         self._drop_btn = QPushButton("  .pf3 / .cube 열기")
+        self._drop_btn_text = self._drop_btn.text()
         self._drop_btn.setObjectName("DropZone")
         self._drop_btn.setIcon(svg_icon("folder", PALETTE["text_muted"], 18))
         self._drop_btn.setIconSize(QSize(18, 18))
@@ -660,6 +675,7 @@ class MainWindow(QMainWindow):
         change_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         change_btn.clicked.connect(self._on_pick_lut_file)
         chip_lay.addWidget(change_btn)
+        self._change_btn = change_btn
         lay.addWidget(self._file_chip)
 
         # Compact inline .cube warning chip (shown ONLY when .cube is selected)
@@ -878,17 +894,25 @@ class MainWindow(QMainWindow):
             row.setEnabled(can_adjust)
         self._style_name_input.setEnabled(has_doc)
         self._reset_btn.setEnabled(can_adjust and not self._current_adjustments().is_identity)
-        self._save_btn.setEnabled(has_doc)
+        busy = self.is_file_busy
+        self._save_btn.setEnabled(has_doc and not busy)
+        self._drop_btn.setEnabled(not busy)
+        self._change_btn.setEnabled(not busy)
         self._stage.set_compare_enabled(can_adjust)
 
         checking = self.is_checking
         # Fail-closed: only a finished COMPATIBLE report (and no check in flight) enables it.
-        can_reg = bool(has_doc and not checking and self._compat_report
+        can_reg = bool(has_doc and not checking and not busy and self._compat_report
                        and self._compat_report.can_register
                        and self._compat_report.status is CompatibilityStatus.COMPATIBLE)
         self._register_btn.setEnabled(can_reg)
-        self._register_btn.setToolTip(
-            "" if can_reg else compat_banner.register_block_reason(has_doc, checking, self._compat_report))
+        if can_reg:
+            reg_tip = ""
+        elif busy:
+            reg_tip = self._file_job_busy_text()
+        else:
+            reg_tip = compat_banner.register_block_reason(has_doc, checking, self._compat_report)
+        self._register_btn.setToolTip(reg_tip)
         self._recheck_btn.setEnabled(not checking)
 
     def _show_error(self, error_code: Optional[str]) -> None:
@@ -951,7 +975,15 @@ class MainWindow(QMainWindow):
     # LUT Loading & Actions
     # ------------------------------------------------------------------
     def load_document(self, doc: lut_math.LutDocument) -> None:
-        """Apply an already-loaded LutDocument (useful for tests & preview renders)."""
+        """Apply an already-loaded LutDocument (useful for tests & preview renders).
+
+        Synchronous. A background load still in flight is superseded (its result is dropped).
+        """
+        if self._file_job_kind == FILE_JOB_LOAD:
+            self._end_file_job()
+        self._apply_document(doc)
+
+    def _apply_document(self, doc: lut_math.LutDocument) -> None:
         self._doc = doc
         self._show_error(None)
         self._drop_btn.setVisible(False)
@@ -966,26 +998,136 @@ class MainWindow(QMainWindow):
             self._cube_warn_chip.setVisible(False)
 
         self._style_name_input.setText(doc.style_name[:31])
-        self._on_reset_adjustments()
+        for row in (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation):
+            row.reset()
         self._sync_controls_state()
-        self._render_preview()
+        self._render_preview()              # once per load (U-3 note)
 
-    def load_file(self, path: Path) -> None:
+    def load_file(self, path: Path) -> bool:
+        """Open a .pf3 / .cube in the background. Returns False if not started.
+
+        A load still in flight is superseded; while a save is in flight nothing starts.
+        Completion is applied on the UI thread and announced by ``file_job_finished``.
+        """
+        if self._closing or self._file_job_kind == FILE_JOB_SAVE:
+            return False
+        return self._start_file_job(FILE_JOB_LOAD, lut_math.load_lut_document, (Path(path),))
+
+    # ------------------------------------------------------------------
+    # Background file jobs (open / save) — same token + queued Signal pattern as the checks
+    # ------------------------------------------------------------------
+    @property
+    def is_file_busy(self) -> bool:
+        return self._file_job_token is not None
+
+    def _file_job_busy_text(self) -> str:
+        if self._file_job_kind == FILE_JOB_SAVE:
+            return strings_ko.ADJUST["saving"]
+        return strings_ko.FILE["checking"]
+
+    def _start_file_job(self, kind: str, fn: Callable, args: tuple) -> bool:
+        token = object()
+        thread = threading.Thread(target=self._run_file_job, args=(token, kind, fn, args),
+                                  name=f"file-{kind}", daemon=True)
+        self._file_job_token = token
+        self._file_job_kind = kind
+        self._file_job_thread = thread
+        self._show_file_busy()
         try:
-            doc = lut_math.load_lut_document(path)
-        except Exception as exc:  # noqa: BLE001
-            self._show_error(lut_math.user_error_key(exc))
-            return
-        self.load_document(doc)
+            thread.start()
+        except Exception:  # noqa: BLE001
+            log.exception("file %s worker could not start", kind)
+            self._end_file_job()
+            self._show_error("unexpected")
+            return False
+        return True
+
+    def _run_file_job(self, token: object, kind: str, fn: Callable, args: tuple) -> None:
+        """Worker thread: never touches widgets; the result goes back through a queued signal."""
+        result, error = None, None
+        try:
+            result = fn(*args)
+        except BaseException as exc:  # noqa: BLE001 - reported to the UI thread, never lost
+            error = exc
+        self._emit_safely(self._file_job_finished_sig, token, kind, (result, error))
+
+    def _show_file_busy(self) -> None:
+        text = self._file_job_busy_text()
+        if self._doc is None:                 # the dropzone is what is on screen
+            self._drop_btn.setText("  " + text)
+        self._file_name_lbl.setText(text)
+        self._file_chip.setCursor(Qt.CursorShape.BusyCursor)
+        self._drop_btn.setCursor(Qt.CursorShape.BusyCursor)
+        self._sync_controls_state()
+
+    def _end_file_job(self) -> None:
+        """Leave the busy state (always re-enables the controls); a late result is ignored."""
+        self._file_job_token = None
+        self._file_job_kind = None
+        self._file_job_thread = None
+        self._drop_btn.setText(self._drop_btn_text)
+        self._file_name_lbl.setText(self._doc.path.name if self._doc is not None else "")
+        self._file_chip.unsetCursor()
+        self._drop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._sync_controls_state()
+
+    def _on_file_job_finished(self, token: object, kind: object, payload: object) -> None:
+        if token is not self._file_job_token or self._closing:
+            return                           # superseded, or the window is closing
+        self._end_file_job()
+        try:
+            result, error = payload
+        except (TypeError, ValueError):
+            result, error = None, RuntimeError("malformed file job payload")
+        ok = error is None
+        try:
+            if error is not None:
+                log.info("file %s failed: %s", kind, type(error).__name__)
+                self._show_error(lut_math.user_error_key(error))
+            elif kind == FILE_JOB_LOAD:
+                if not isinstance(result, lut_math.LutDocument):
+                    raise TypeError(f"loader returned {type(result).__name__}")
+                self._apply_document(result)
+            elif kind == FILE_JOB_SAVE:
+                self._show_error(None)
+                QMessageBox.information(
+                    self,
+                    strings_ko.APP["title"],
+                    strings_ko.ADJUST["saved"].format(file_name=Path(result).name),
+                )
+        except Exception:  # noqa: BLE001
+            ok = False
+            log.exception("applying the file %s result failed", kind)
+            self._show_error("unexpected")
+        finally:
+            self.file_job_finished.emit(str(kind), ok)
+
+    def wait_for_file_job(self, timeout: float = 5.0) -> bool:
+        """Pump Qt events until no load / save is in flight (tests). True if it finished."""
+        deadline = time.monotonic() + max(0.0, timeout)
+        while True:
+            QApplication.processEvents()
+            if not self.is_file_busy:
+                return True
+            thread = self._file_job_thread
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            if thread is not None and thread.is_alive():
+                thread.join(min(0.01, remaining))   # wakes as soon as the worker is done
+            else:
+                QApplication.processEvents()
 
     def _on_pick_lut_file(self) -> None:
+        if self.is_file_busy:
+            return
         path_str, _ = QFileDialog.getOpenFileName(
             self,
             strings_ko.FILE["dialog_title"],
             "",
             strings_ko.FILE["dialog_filter"],
         )
-        if path_str:
+        if path_str and not self.is_file_busy:
             self.load_file(Path(path_str))
 
     def _on_slider_changed(self, _value: int) -> None:
@@ -1315,6 +1457,15 @@ class MainWindow(QMainWindow):
         run, self._compat_run = self._compat_run, None
         self._compat_token = None
         abandoned, self._abandoned_runs = self._abandoned_runs, []
+        file_thread, file_kind = self._file_job_thread, self._file_job_kind
+        self._file_job_token = None          # any late load / save result is dropped
+        self._file_job_kind = None
+        self._file_job_thread = None
+        if file_thread is not None and file_kind == FILE_JOB_SAVE:
+            try:
+                file_thread.join(SAVE_CLOSE_WAIT_SECONDS)   # bounded: let the write finish
+            except Exception:  # noqa: BLE001
+                log.exception("save cleanup on close failed")
         if probe is not None:
             try:
                 probe.cancel()
@@ -1341,7 +1492,7 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def _on_save_pf3(self) -> None:
-        if self._doc is None:
+        if self._doc is None or self.is_file_busy or self._closing:
             return
         style_name = self._style_name_input.text().strip() or self._doc.style_name
         default_name = f"{style_name}.pf3"
@@ -1351,23 +1502,14 @@ class MainWindow(QMainWindow):
             default_name,
             strings_ko.ADJUST["save_filter"],
         )
-        if not dst_str:
+        if not dst_str or self._doc is None or self.is_file_busy or self._closing:
             return
-        try:
-            saved = lut_math.export_adjusted_pf3(
-                self._doc,
-                self._current_adjustments(),
-                style_name,
-                Path(dst_str),
-            )
-            self._show_error(None)
-            QMessageBox.information(
-                self,
-                strings_ko.APP["title"],
-                strings_ko.ADJUST["saved"].format(file_name=saved.name),
-            )
-        except Exception as exc:  # noqa: BLE001
-            self._show_error(lut_math.user_error_key(exc))
+        # Snapshot everything on the UI thread; the worker never reads widgets.
+        self._start_file_job(
+            FILE_JOB_SAVE,
+            lut_math.export_adjusted_pf3,
+            (self._doc, self._current_adjustments(), style_name, Path(dst_str)),
+        )
 
     def _on_create_diagnostics(self) -> None:
         dst_str, _ = QFileDialog.getSaveFileName(
@@ -1396,7 +1538,7 @@ class MainWindow(QMainWindow):
         CreditsDialog(self).exec()
 
     def _on_register_clicked(self) -> None:
-        if self._doc is None or self.is_checking:
+        if self._doc is None or self.is_checking or self.is_file_busy:
             return
         if not (self._compat_report and self._compat_report.can_register):
             self._show_error(
@@ -1420,7 +1562,7 @@ class MainWindow(QMainWindow):
     # Drag & Drop
     # ------------------------------------------------------------------
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if event.mimeData().hasUrls():
+        if not self.is_file_busy and event.mimeData().hasUrls():
             for url in event.mimeData().urls():
                 if url.isLocalFile() and Path(url.toLocalFile()).suffix.lower() in (".pf3", ".cube"):
                     event.acceptProposedAction()
@@ -1428,6 +1570,9 @@ class MainWindow(QMainWindow):
         event.ignore()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
+        if self.is_file_busy:                # open / drop / save are disabled while busy
+            event.ignore()
+            return
         for url in event.mimeData().urls():
             if url.isLocalFile():
                 p = Path(url.toLocalFile())

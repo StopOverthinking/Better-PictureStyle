@@ -27,6 +27,11 @@ APP = {
     "button_retry": "다시 시도",
     "button_help": "도움말",
     "disabled_reason_prefix": "지금은 진행할 수 없습니다: {reason}",
+    "already_running": "Better Picture Style 이 이미 실행 중입니다. 작업 표시줄에서 열려 있는 창을 확인해 주세요.",
+    "startup_failed": (
+        "프로그램을 시작하지 못했습니다. 프로그램 파일 일부가 없거나 손상되었을 수 있습니다. "
+        "백신 프로그램이 파일을 격리했는지 확인한 뒤 프로그램을 다시 설치해 주세요."
+    ),
 }
 
 STEPS = {
@@ -418,6 +423,22 @@ ERRORS = {
     "diagnostics_failed": (
         "문제 신고용 파일을 만들지 못했습니다.",
         "다른 폴더를 선택한 뒤 다시 시도해 주세요.",
+    ),
+    "register_outcome_unknown": (
+        "EOS Utility 3 가 카메라에 기록하는 도중 응답이 끊겨 등록 여부를 확인하지 못했습니다.",
+        "카메라 메뉴의 픽처 스타일에서 사용자 정의(User Def.) 슬롯을 열어 등록되었는지 확인한 뒤, 필요하면 다시 시도해 주세요.",
+    ),
+    "register_wait_timeout": (
+        "정해진 시간 안에 EOS Utility 3 에서 등록 진행이 확인되지 않아 등록을 멈췄습니다.",
+        "EOS Utility 3 의 등록 창을 닫았다가 다시 연 뒤 처음부터 다시 진행해 주세요.",
+    ),
+    "register_hook_error": (
+        "EOS Utility 3 와의 연결에서 안전 확인 기능에 문제가 생겨 등록을 멈췄습니다.",
+        "EOS Utility 3 를 다시 실행한 뒤 처음부터 다시 진행해 주세요.",
+    ),
+    "eos_utility_attach_failed": (
+        "실행 중인 EOS Utility 3 에 연결하지 못했습니다.",
+        "EOS Utility 3 를 관리자 권한 없이 다시 실행하고 보안 프로그램이 차단하지 않는지 확인한 뒤 다시 시도해 주세요.",
     ),
     "unexpected": (
         "예상하지 못한 문제가 생겼습니다.",
