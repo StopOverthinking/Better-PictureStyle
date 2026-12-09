@@ -8,8 +8,8 @@ import native_model as nm
 R=common.WORK/"ref_pf3"; I=identity_array()
 _miss=[n for n in ("compare_0","profile_2") if not (R/f"{n}.pf3").exists()]
 if _miss:
-    raise SystemExit(f"ref_pf3/{_miss}.pf3 없음 (템플릿 정리 시 제거됨). --native 가 필요할 때만 "
-                     r"원본 폴더 D:\사진들\포트라400 픽스\_work\ref_pf3 에서 compare_0.pf3 / profile_2.pf3 를 복사해 오세요.")
+    raise SystemExit(f"ref_pf3/{_miss}.pf3 없음 (템플릿 기본 구성에서 제외됨). --native 가 필요할 때만 "
+                     "별도 보관된 compare_0.pf3 / profile_2.pf3 기준 파일을 template/_work/ref_pf3/ 에 복사해 오세요.")
 def load(n):
     p=read_all(R/f"{n}.pf3")
     params=dict(curve=nm.parse_curve(p[0x40001065]), axes=[e["adj"] for e in nm.parse_list(p[0x40001061])],

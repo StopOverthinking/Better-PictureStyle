@@ -47,8 +47,49 @@ LENS_ON_RMAX = 0.62
 # PF3 title (ASCII, <= 31 chars). Override per run:  set PF3_STYLE_NAME=MyFilm_v1
 STYLE_NAME = os.environ.get("PF3_STYLE_NAME", "NewStyle")
 
-PSE_DIR = Path(r"C:\Program Files\Canon\Picture Style Editor")
-EDS_DLL = PSE_DIR / "EdsCFParse.dll"
+def discover_pse_dir() -> Path:
+    """Resolve Canon Picture Style Editor directory via env var -> canon_runtime -> Program Files default."""
+    for env_key in ("CANON_PSE_DIR", "CANON_STYLE_STUDIO_PSE_DIR"):
+        raw_val = os.environ.get(env_key, "").strip()
+        if raw_val:
+            return Path(raw_val).expanduser()
+    try:
+        import canon_runtime
+        found = canon_runtime.discover_pse()
+        if found is not None:
+            return found.pse_dir
+    except Exception:
+        pass
+    for env_name, fallback in (("ProgramFiles", r"C:\Program Files"), ("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+        cand = Path(os.environ.get(env_name, fallback)) / "Canon" / "Picture Style Editor"
+        if cand.is_dir():
+            return cand
+    return Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Canon" / "Picture Style Editor"
+
+
+def discover_eds_dll(pse_dir: Path | None = None) -> Path:
+    """Resolve EdsCFParse.dll inside the PSE directory (root or DPP4Lib fallback)."""
+    base = Path(pse_dir) if pse_dir is not None else discover_pse_dir()
+    primary = base / "EdsCFParse.dll"
+    if primary.is_file():
+        return primary
+    alt = base / "DPP4Lib" / "EdsCFParse.dll"
+    if alt.is_file():
+        return alt
+    return primary
+
+
+def discover_register_cli() -> Path | None:
+    """Resolve camera-register CLI script via CANON_REGISTER_CLI env var or repo-relative path."""
+    raw_val = os.environ.get("CANON_REGISTER_CLI", "").strip()
+    if raw_val:
+        return Path(raw_val).expanduser()
+    repo_rel = ROOT.parent / "camera-register" / "_scripts" / "register_pf3_cli.py"
+    return repo_rel if repo_rel.is_file() else None
+
+
+PSE_DIR = discover_pse_dir()
+EDS_DLL = discover_eds_dll(PSE_DIR)
 BASE_PF3 = WORK / "ref_pf3" / "PSE_Standard.pf3"      # 434,511 B Canon Standard (0x81) template
 PF3_LUT_SIZE = 434_511
 

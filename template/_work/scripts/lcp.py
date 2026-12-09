@@ -1,5 +1,6 @@
 """Adobe LCP (lens profile) vignetting model: parse + interpolate over focal length / focus distance / aperture.
-Read-only access to C:\\ProgramData\\Adobe\\CameraRaw\\LensProfiles (never modified).
+Read-only access to the Adobe CameraRaw LensProfiles directory (never modified).
+Override path via environment variable ADOBE_LCP_DIR.
 
 Model (Adobe Camera Model spec): normalised radius r = |p - c| / (fx * max(W,H)), fx = FocalLength / sensor_long_mm
 (no FocalLengthX/ImageXCenter in these Version-2 profiles -> defaults: centre 0.5/0.5, fx from nominal focal).
@@ -8,13 +9,21 @@ applied to RAW-linear data in ACR.
 OPTIONAL / advanced: not used by the default pipeline. The Adobe references and new targets are all exported lens OFF
 (common.LENS_ON_ADOBE = set(), base <ID>.xmp: LensProfileEnable=0); build_lut.py (M, valid_M) / build_T.py (valid_T)
 only mask r < LENS_ON_RMAX for references in LENS_ON_ADOBE or where Adobe/target lens states differ.
-SHOTS are properties of the 4 fixed CR3 files, so this model stays valid for every new style. The Portra project's
-full vignetting-consistency pipeline (vigcons/p0/p2_p0) lives in the original folder D:\\사진들\\포트라400 픽스\\_work\\scripts."""
-import math, re, xml.etree.ElementTree as ET
+SHOTS are properties of the 4 fixed CR3 files, so this model stays valid for every new style."""
+import math, os, re, xml.etree.ElementTree as ET
 import numpy as np
 from pathlib import Path
 
-LCP_DIR = Path(r"C:\ProgramData\Adobe\CameraRaw\LensProfiles\1.0\Sigma\Canon")
+
+def discover_lcp_dir() -> Path:
+    env_dir = os.environ.get("ADOBE_LCP_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
+    return program_data / "Adobe" / "CameraRaw" / "LensProfiles" / "1.0" / "Sigma" / "Canon"
+
+
+LCP_DIR = discover_lcp_dir()
 LCP_FILES = {"50-120": LCP_DIR / "Canon (Sigma 50-120mm F2.8 DC OS C026) - RAW.lcp",
              "16-300": LCP_DIR / "Canon (SIGMA 16-300mm F3.5-6.7 DC OS C025) - RAW.lcp"}
 NS = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "st": "http://ns.adobe.com/photoshop/1.0/camera-profile"}

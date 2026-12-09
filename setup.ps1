@@ -38,6 +38,7 @@ param(
     [string]$Tag,
     [switch]$SkipAssets,
     [switch]$SkipVenv,
+    [switch]$TrackBOnly,
     [switch]$Force
 )
 
@@ -242,24 +243,31 @@ if ($SkipVenv) {
     if (Test-CommandExists 'uv') { Write-Info 'uv 사용' } else { Write-Info 'uv 없음 -> python -m venv + pip 사용' }
     Install-Venv 'template' (Get-RepoPath 'template/_work/.venv') @(
         (Get-RepoPath 'template/_work/requirements.txt'))
-    Install-Venv 'studio' (Get-RepoPath 'studio/.venv') @(
-        (Get-RepoPath 'studio/requirements.txt'),
-        (Get-RepoPath 'studio/requirements-lock.txt'))
+    $studioReq = Get-RepoPath 'studio/requirements.txt'
+    $studioLock = Get-RepoPath 'studio/requirements-lock.txt'
+    if ($TrackBOnly) {
+        Write-Skip '[studio] -TrackBOnly 지정'
+    } elseif ((Test-Path -LiteralPath $studioReq -PathType Leaf) -and (Test-Path -LiteralPath $studioLock -PathType Leaf)) {
+        Install-Venv 'studio' (Get-RepoPath 'studio/.venv') @($studioReq, $studioLock)
+    } else {
+        Write-Skip '[studio] studio 폴더 없음 (Track B 단독 패키지)'
+    }
 }
 
 # ------------------------------------------------------------------ 4. local path review
 Write-Step '4/4  로컬 기본 경로 점검 (파일은 수정하지 않음)'
+Write-Ok 'template/_work/scripts/* 는 상대경로 · 환경변수(CANON_PSE_DIR, CANON_REGISTER_CLI, ADOBE_LCP_DIR) · 자동 탐색을 사용합니다.'
 
 $Utf8 = New-Object System.Text.UTF8Encoding($false)
-$PathChecks = @(
-    @{ File = 'camera-register/2. PF3 파일 등록 실행 (더블클릭 또는 PF3 드래그앤드롭).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
-    @{ File = 'camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
-    @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^STUDIO_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'STUDIO_DIR'; Expect = 'studio' },
-    @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^DEFAULT_PF3_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'DEFAULT_PF3_DIR'; Expect = $null },
-    @{ File = 'template/_work/scripts/common.py'; Pattern = '(?m)^PSE_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'PSE_DIR (Picture Style Editor)'; Expect = $null },
-    @{ File = 'template/_work/scripts/validate_for_camera.py'; Pattern = '(?m)^TOOL\s*=\s*Path\(r"([^"]+)"\)'; Label = 'TOOL (등록 도구 경로)'; Expect = 'camera-register/_scripts/register_pf3_cli.py' },
-    @{ File = 'template/_work/scripts/lcp.py'; Pattern = '(?m)^LCP_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'LCP_DIR (Adobe 렌즈 프로필)'; Expect = $null }
-)
+$PathChecks = @()
+if ((-not $TrackBOnly) -and (Test-Path -LiteralPath (Get-RepoPath 'camera-register') -PathType Container)) {
+    $PathChecks = @(
+        @{ File = 'camera-register/2. PF3 파일 등록 실행 (더블클릭 또는 PF3 드래그앤드롭).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
+        @{ File = 'camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
+        @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^STUDIO_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'STUDIO_DIR'; Expect = 'studio' },
+        @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^DEFAULT_PF3_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'DEFAULT_PF3_DIR'; Expect = $null }
+    )
+}
 
 $review = New-Object System.Collections.ArrayList
 foreach ($chk in $PathChecks) {

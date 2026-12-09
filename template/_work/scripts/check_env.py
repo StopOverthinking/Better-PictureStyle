@@ -17,9 +17,12 @@ for m in ("numpy", "scipy", "PIL", "tifffile"):
 for m in ("canon_engine", "canon_dpp_worker", "canon_runtime", "creative_controls", "color", "lutfit", "pf3io", "data", "model", "register", "native_model", "acr_table", "lcp"):
     try: importlib.import_module(m); line("OK", f"import {m}")
     except Exception as ex: line("FAIL", f"import {m}: {ex}")
-line("OK" if common.EDS_DLL.exists() else "FAIL", f"EdsCFParse.dll: {common.EDS_DLL}")
+line("OK" if common.EDS_DLL.exists() else "FAIL",
+     f"EdsCFParse.dll: {common.EDS_DLL}" + ("" if common.EDS_DLL.exists() else "  (Canon Picture Style Editor 설치 또는 CANON_PSE_DIR 환경변수 지정 필요)"))
 dpp = common.PSE_DIR / "DPP4Lib"
 line("OK" if dpp.exists() else "WARN", f"DPP4Lib (render_bases.py 에만 필요): {dpp}")
+reg_cli = common.discover_register_cli()
+line("OK", f"camera-register validator: {reg_cli if reg_cli else 'builtin-spec (standalone Track B)'}")
 
 b = common.BASE_PF3.read_bytes() if common.BASE_PF3.exists() else b""
 if len(b) == common.PF3_LUT_SIZE and b[4:7] == b"PSP":

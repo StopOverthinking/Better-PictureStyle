@@ -14,11 +14,18 @@ Canon 픽처 스타일(PF3, 33³ LUT) 제작 템플릿 · Canon Style Studio GUI
 ```
 canon-pf3-studio/
 ├─ README.md                      이 문서
-├─ setup.ps1                      새 PC 초기 복원 스크립트 (Windows PowerShell 5.1 호환)
+├─ AGENTS.md                      Track B AI 에이전트 공통 규범 (단일 출처)
+├─ CLAUDE.md                      Track B Claude Code 진입점 (AGENTS.md 참조)
+├─ setup.ps1                      새 PC 초기 복원 스크립트 (Windows PowerShell 5.1 호환, -TrackBOnly 지원)
 ├─ release_assets_sha256.json     Release 에셋·CR3 사본의 크기/SHA-256 기준표
 ├─ .gitignore / .gitattributes    (모든 파일 바이트 그대로 저장: 줄바꿈 자동 변환 없음)
 │
-├─ template/                      PF3 제작 템플릿 (상세: template/README.md, template/CLAUDE.md)
+├─ app/                           Track A — 일반 사용자용 단일 EXE 앱 (호환성 검사 · 간편 4종 조정 · 카메라 등록)
+│  ├─ main.py / build_exe.py      앱 진입점 · PyInstaller 단일 EXE 빌드 및 분리 감사
+│  ├─ core/  ui/  assets/  tests/
+│  └─ USER_GUIDE.md
+│
+├─ template/                      Track B — PF3 제작 템플릿 (상세: AGENTS.md, template/README.md, template/CLAUDE.md)
 │  ├─ 01_flowers.CR3 … 04_portrait.CR3        원본 RAW 4장
 │  ├─ <ID>.xmp, <ID>_AdobeStandard.xmp         사이드카 XMP 8개
 │  ├─ HaldCLUT_Identity.png                    Identity Hald (Level 8)
@@ -27,14 +34,15 @@ canon-pf3-studio/
 │  ├─ <ID>_AdobeStandard.tif                   [setup.ps1 이 다운로드] Release 에셋 (각 약 185 MiB)
 │  └─ _work/
 │     ├─ requirements.txt                      template/_work/.venv 패키지 고정 목록
-│     ├─ scripts/   (24)                       파이프라인 스크립트
+│     ├─ scripts/                              파이프라인 스크립트 + XMP 임포터 + Track B ZIP 빌더
+│     ├─ tests/                                Track B 자동 단위·계약·분리 감사 테스트
 │     ├─ vendor/    (6)                        Canon 엔진 래퍼 모듈
 │     ├─ ref_pf3/                              PSE_Standard.pf3 · standard.pf3 (434,511 B 베이스)
 │     ├─ renders/   (12)                       DPP4Lib 베이스 렌더 PNG
 │     ├─ cache/aligned/ (8)                    Adobe Standard 기준본 정합 캐시 .npy
 │     └─ logs/ pack_src/ pf3/ ref_pf2/ reports/ studio_root/   (빈 작업 폴더, 실행 시 채워짐)
 │
-├─ studio/                        Canon Style Studio (upstream 로컬 수정본 스냅샷)
+├─ studio/                        Canon Style Studio (레거시 / 참고 보관)
 │  ├─ UPSTREAM_INFO.md            upstream URL · 베이스 커밋 · 로컬 수정 파일 목록
 │  ├─ requirements.txt            GUI 의존성 (upstream)
 │  ├─ requirements-lock.txt       로컬 .venv 스냅샷 (등록 도구용 frida/capstone/pefile)
@@ -53,7 +61,7 @@ canon-pf3-studio/
 │  ├─ product-direction.md                  확정 제품 방침 (단일 미션 · Track A/B · Non-goals · 로드맵)
 │  └─ picture-bridge-analysis.md            Picture Bridge v1.1 비교 분석 · 발전 제언 (6장: 방침 기준 채택/비채택 표기)
 │
-└─ skills/canon-pf3-lut-workflow/SKILL.md   에이전트용 작업 워크플로우 문서
+└─ skills/canon-pf3-lut-workflow/SKILL.md   Track B 에이전트 워크플로우 스킬 문서
 ```
 
 저장소에 **포함하지 않는** 것: 가상환경(`.venv/`), `__pycache__/`, 대용량 기준 TIFF, 중복 CR3 사본,
@@ -100,19 +108,18 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 | `-Tag <tag>` | Release 태그 지정 (기본: `v1.0-assets`) |
 | `-SkipAssets` | TIFF 다운로드 생략 |
 | `-SkipVenv` | 가상환경 생성/설치 생략 |
+| `-TrackBOnly` | Track B(`template/_work/.venv`)만 준비하고 `studio/.venv` 및 `camera-register/` 점검 생략 |
 | `-Force` | 해시가 맞아도 다시 복사/다운로드, 가상환경 재생성 |
 
 실패 항목이 있으면 마지막에 목록을 출력하고 종료 코드 1 로 끝납니다. 여러 번 실행해도 안전합니다.
 
 ### 로컬 경로 확인 (중요)
 
-`camera-register/` 와 `studio/camera_install/` 은 원본을 **수정 없이** 보관한 것이라, 원래 PC 의 절대 경로가 남아 있습니다.
-`setup.ps1` 4단계가 아래 항목을 점검하고 새 위치(권장값)를 안내하므로, 필요한 경우 직접 고쳐 사용하세요.
-
-- `camera-register\2. …bat`, `3. …bat` 의 `VENV_PY` → `<저장소>\studio\.venv\Scripts\python.exe`
-- `camera-register\_scripts\register_pf3_cli.py` 의 `STUDIO_DIR` → `<저장소>\studio`, `DEFAULT_PF3_DIR`
-- `template\_work\scripts\validate_for_camera.py` 의 `TOOL` → `<저장소>\camera-register\_scripts\register_pf3_cli.py`
-- `template\_work\scripts\common.py` 의 `PSE_DIR` (Picture Style Editor 설치 경로), `lcp.py` 의 `LCP_DIR`
+- **Track B (`template/_work/scripts/`)** 는 개인 절대경로를 모두 제거하고 **저장소 상대경로 · 환경변수(`CANON_PSE_DIR`, `CANON_REGISTER_CLI`, `ADOBE_LCP_DIR`) · 자동 탐색**으로 동작합니다.
+- `camera-register/` 와 `studio/camera_install/` 은 원본을 **수정 없이** 보관한 것이라, 원래 PC 의 절대 경로가 남아 있습니다.
+  `setup.ps1` 4단계가 아래 항목을 점검하고 새 위치(권장값)를 안내하므로, `camera-register/` 를 직접 쓸 때만 필요한 항목을 수정하세요.
+  - `camera-register\2. …bat`, `3. …bat` 의 `VENV_PY` → `<저장소>\studio\.venv\Scripts\python.exe`
+  - `camera-register\_scripts\register_pf3_cli.py` 의 `STUDIO_DIR` → `<저장소>\studio`, `DEFAULT_PF3_DIR`
 
 ---
 
@@ -136,24 +143,32 @@ gh release download v1.0-assets --repo StopOverthinking/canon-pf3-studio --patte
 
 ---
 
-## 5. PF3 제작 파이프라인 요약
+## 5. PF3 제작 파이프라인 요약 (Track B)
 
-상세 규칙은 [`template/README.md`](template/README.md) 를 따릅니다. 기본 흐름:
+에이전트 공통 규범은 [`AGENTS.md`](AGENTS.md), 세부 규칙은 [`template/README.md`](template/README.md) 를 따릅니다. 기본 흐름:
 
-1. Lightroom Classic 에서 `template\<ID>.CR3`(기본 사이드카 `<ID>.xmp` 적용 상태)에 새 프리셋을 적용해
-   `template\<ID>.tif` 4장으로 내보내기 (16-bit, Adobe RGB, 무압축, 크롭 없음,
-   렌즈교정·샤프닝·색수차·색노이즈 = 0)
-2. `HaldCLUT_Identity.png` 에 같은 프리셋을 적용해 `template\HaldCLUT_Identity.tif` 로 내보내기
-3. 스크립트 실행 (`template\_work\scripts` 에서, 파이썬은 `..\.venv\Scripts\python.exe`)
+1. **표준 입력**: Lightroom Classic 에서 `template\<ID>.CR3`(기본 사이드카 `<ID>.xmp` 적용 상태)에 새 프리셋을 적용해 `template\<ID>.tif` 4장(16-bit, Adobe RGB, 무압축, 크롭 없음, 렌즈교정·샤프닝·색수차·색노이즈 = 0)과 `template\HaldCLUT_Identity.tif` 로 내보내기
+   - **또는 XMP 직접 임포트**: `crs:RGBTable` 이 내장된 Adobe 크리에이티브 프로필(`.xmp`)은 `build_T.py --from-xmp=<PROFILE.xmp>` 로 Hald 내보내기 없이 바로 입력 가능
+2. 스크립트 실행 (`template\_work\scripts` 에서, 파이썬은 `..\.venv\Scripts\python.exe`)
 
 ```
-check_env → validate_tiffs → prep_targets → register → build_T → build_lut
+check_env → validate_tiffs → prep_targets → register → build_T [--from-xmp=...] → build_lut
           → build_pf3 --name=MyFilm_v1 → preview_grid → check_pf3 → validate_for_camera → pack
 ```
 
 산출물 `template\_work\pf3\<STYLE>_LUT.pf3` 는 정확히 **434,511 bytes**, `b"PSP"` 헤더,
 `0x40001070`/`0x40001071` 33³ 12-bit 테이블을 가져야 합니다. `pack.py` 는 `template\<STYLE>_PF3_Pack\` 을 만듭니다
 (커밋 제외 대상).
+
+### Track B 단독 배포 패키지 (ZIP) 빌드 · 감사
+
+Track A EXE (`python app/build_exe.py`) 와 분리된 Track B 전용 ZIP 패키지를 빌드하고 상호 오염 여부를 자동 감사할 수 있습니다:
+
+```powershell
+python template/_work/scripts/build_track_b_release.py
+```
+
+산출물은 `dist/canon-pf3-track-b.zip` 및 `dist/track_b_packaging_audit.json` 에 생성됩니다(커밋 제외 대상).
 
 ---
 
@@ -195,9 +210,8 @@ EOS Utility 3 바로가기(`.lnk`)는 저장소에 없으므로 시작 메뉴에
 **제품 방침 (확정)**: [`docs/product-direction.md`](docs/product-direction.md) — 이 저장소의 최상위 방침. 요약:
 
 - **단일 미션**: Canon 공식 픽처 스타일로는 불가능한 톤을 33³ 12-bit LUT PF3(434,511 B)로 구현해 실제 Canon 카메라에 넣는 것에만 집중
-- **Track A — 일반 사용자용 단일 EXE 앱**: PF3 선택 · 확인 · 카메라 등록 전용. 카메라 연결 시 읽기 전용 호환성 자동 검사,
-  결과를 로컬에 캐시(카메라 모델 · 펌웨어 · EOS Utility 버전이 모두 같으면 검사 생략). 색감 편집 기능 없음
-  ([방침 3장](docs/product-direction.md#3-track-a-상세-원칙-pf3-선택--확인--등록-전용-exe-앱))
+- **Track A — 일반 사용자용 단일 EXE 앱**: `.pf3`/`.cube` 선택 · 간편 4종 조정(강도·밝기·대비·채도) · 호환성 자동 검사 및 로컬 캐시 · EOS Utility 3 경유 카메라 등록
+  ([방침 3장](docs/product-direction.md#3-track-a-상세-원칙-pf3-간편-조정--등록-전용-단일-exe-앱))
 - **Track B — AI 에이전트 사용자용 제작 환경**: `AGENTS.md` / `CLAUDE.md` / `SKILL.md` 체계로 33³ LUT PF3 제작 · 검증. EXE 릴리즈와 분리 배포
   ([방침 4장](docs/product-direction.md#4-track-b-상세-원칙-ai-에이전트용-pf3-제작-문서-및-환경))
 - **명시적 비목표**: 사진 촬영 기능 일절 금지 · GUI 색감 편집 앱 미추가(`studio/` 는 레거시 / 참고 보관) · 범용 포맷 변환 / 타 브랜드 / DPP 호환용 근사 타협 제외

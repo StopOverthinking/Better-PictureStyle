@@ -1,0 +1,346 @@
+"""Build and audit the standalone Track B (AI Agent PF3 Creation Kit) ZIP release.
+
+Usage (from repository root or template/_work/scripts):
+    python template/_work/scripts/build_track_b_release.py
+    python template/_work/scripts/build_track_b_release.py --audit-only
+    python template/_work/scripts/build_track_b_release.py --output dist/custom.zip
+
+Guarantees (docs/product-direction.md §4.1 & §6.2 B4):
+  - Bundles ONLY Track B documents, skills, template assets, scripts, vendor wrappers,
+    setup.ps1, and release_assets_sha256.json.
+  - Excludes Track A EXE/app/, legacy studio/, camera-register/, Canon binaries (*.dll, *.icc),
+    virtual environments, caches/logs, and personal local files.
+  - Scans all packaged text files for leaked personal absolute paths (D:\\사진들, C:\\Users\\trudy, etc.).
+  - Writes atomically (.partial -> os.replace) and saves dist/track_b_packaging_audit.json.
+  - Exit code 1 if any audit violation or missing required entry is detected.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import zipfile
+from pathlib import Path
+from typing import Iterable
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+WORK_DIR = SCRIPT_DIR.parent
+TEMPLATE_DIR = WORK_DIR.parent
+REPO_ROOT = TEMPLATE_DIR.parent
+
+DEFAULT_DIST_DIR = REPO_ROOT / "dist"
+DEFAULT_ZIP_NAME = "canon-pf3-track-b.zip"
+DEFAULT_AUDIT_NAME = "track_b_packaging_audit.json"
+
+# Exact root-level files included in Track B standalone ZIP.
+ROOT_FILES = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "setup.ps1",
+    "release_assets_sha256.json",
+    ".gitignore",
+    ".gitattributes",
+)
+
+DOC_FILES = (
+    "docs/product-direction.md",
+)
+
+SKILL_FILES = (
+    "skills/canon-pf3-lut-workflow/SKILL.md",
+)
+
+# Minimum contract entries that MUST exist in every Track B ZIP.
+REQUIRED_ENTRIES = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    "setup.ps1",
+    "release_assets_sha256.json",
+    "docs/product-direction.md",
+    "skills/canon-pf3-lut-workflow/SKILL.md",
+    "template/README.md",
+    "template/CLAUDE.md",
+    "template/HaldCLUT_Identity.png",
+    "template/HaldCLUT_AdobeStandard.tif",
+    "template/_work/requirements.txt",
+    "template/_work/scripts/common.py",
+    "template/_work/scripts/build_T.py",
+    "template/_work/scripts/xmp_profile.py",
+    "template/_work/scripts/build_lut.py",
+    "template/_work/scripts/build_pf3.py",
+    "template/_work/scripts/check_pf3.py",
+    "template/_work/scripts/validate_for_camera.py",
+    "template/_work/ref_pf3/PSE_Standard.pf3",
+)
+
+# Forbidden path / file rules inside Track B ZIP.
+FORBIDDEN_TOP_DIRS = {"app", "studio", "camera-register", "dist", ".git", ".claude", ".setup_download"}
+FORBIDDEN_DIR_SEGMENTS = {".venv", "venv", "__pycache__", ".pytest_cache"}
+FORBIDDEN_SUFFIXES = {
+    ".dll": "canon_or_native_dll",
+    ".exe": "track_a_or_binary_exe",
+    ".icc": "canon_color_profile",
+    ".icm": "canon_color_profile",
+    ".pyc": "python_bytecode",
+    ".pyo": "python_bytecode",
+    ".lnk": "windows_shortcut",
+}
+FORBIDDEN_BASENAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
+
+# Ephemeral _work subdirs where ONLY .gitkeep is allowed inside a clean release package.
+EMPTY_WORK_SUBDIRS = ("logs", "pack_src", "pf3", "ref_pf2", "reports", "studio_root")
+
+# Regex patterns for personal PC paths that must never leak into Track B text files.
+PERSONAL_PATH_PATTERNS = (
+    re.compile(r"D:\\사진들", re.IGNORECASE),
+    re.compile(r"C:\\Users\\trudy", re.IGNORECASE),
+    re.compile(r"포트라400\s*픽스"),
+    re.compile(r"Canon_PF3_카메라등록"),
+    re.compile(r"Canon_PF3_제작_템플릿"),
+)
+TEXT_SCAN_SUFFIXES = {".py", ".md", ".ps1", ".json", ".txt", ".yml", ".yaml", ".bat"}
+
+
+def _norm(rel: str) -> str:
+    return str(rel).replace("\\", "/").lstrip("/")
+
+
+def classify_track_b_entry(entry: str) -> str | None:
+    """Return a violation rule name if ``entry`` must not be inside a Track B ZIP."""
+    norm = _norm(entry)
+    if not norm:
+        return None
+    lower = norm.lower()
+    parts = [p for p in lower.split("/") if p]
+    if not parts:
+        return None
+    name = parts[-1]
+
+    if parts[0] in FORBIDDEN_TOP_DIRS:
+        return f"forbidden_dir:{parts[0]}"
+    if FORBIDDEN_DIR_SEGMENTS.intersection(parts):
+        return "ephemeral_env_or_cache"
+    if name in FORBIDDEN_BASENAMES:
+        return "os_junk"
+    suffix = os.path.splitext(name)[1]
+    if suffix in FORBIDDEN_SUFFIXES:
+        return FORBIDDEN_SUFFIXES[suffix]
+
+    # Template-specific hygiene rules
+    if len(parts) >= 2 and parts[0] == "template":
+        if len(parts) == 2:
+            if name != "haldclut_adobestandard.tif" and (
+                name.endswith("_adobestandard.tif") or name.endswith("_adobestandard.cr3")
+            ):
+                return "release_asset_or_copy"
+            if re.fullmatch(r"0[1-4]_.*\.(tif|tiff|acr)", name):
+                return "user_target_export"
+            if name == "haldclut_identity.tif":
+                return "user_target_export"
+        if any(seg.endswith("_pf3_pack") for seg in parts[1:]):
+            return "user_pack_output"
+        if len(parts) >= 4 and parts[1] == "_work":
+            sub = parts[2]
+            if sub in EMPTY_WORK_SUBDIRS and name != ".gitkeep":
+                return f"ephemeral_work_output:{sub}"
+            if sub == "cache" and not (len(parts) >= 4 and parts[3] == "aligned"):
+                return "ephemeral_work_cache"
+    return None
+
+
+def audit_track_b_entries(entries: Iterable[str]) -> list[dict]:
+    violations: list[dict] = []
+    seen: set[str] = set()
+    for entry in entries:
+        norm = _norm(entry)
+        rule = classify_track_b_entry(norm)
+        if rule and norm not in seen:
+            seen.add(norm)
+            violations.append({"entry": norm, "rule": rule})
+    return violations
+
+
+def scan_text_for_personal_paths(rel_path: str, text: str) -> list[dict]:
+    hits: list[dict] = []
+    norm = _norm(rel_path)
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        for pat in PERSONAL_PATH_PATTERNS:
+            if pat.search(line):
+                hits.append({
+                    "entry": norm,
+                    "line": lineno,
+                    "pattern": pat.pattern,
+                    "snippet": line.strip()[:160],
+                })
+    return hits
+
+
+def collect_track_b_files(repo_root: Path = REPO_ROOT, include_raw: bool = True) -> list[tuple[Path, str]]:
+    """Collect (abs_path, arcname) pairs belonging to the Track B standalone package."""
+    collected: list[tuple[Path, str]] = []
+    seen_arcs: set[str] = set()
+
+    def add_file(path: Path, arc: str) -> None:
+        norm = _norm(arc)
+        if norm in seen_arcs:
+            return
+        if classify_track_b_entry(norm) is not None:
+            return
+        seen_arcs.add(norm)
+        collected.append((path, norm))
+
+    for rel in ROOT_FILES + DOC_FILES + SKILL_FILES:
+        p = repo_root / rel
+        if p.is_file():
+            add_file(p, rel)
+
+    tmpl_dir = repo_root / "template"
+    if tmpl_dir.is_dir():
+        for root, dirs, files in os.walk(tmpl_dir):
+            root_path = Path(root)
+            rel_dir = root_path.relative_to(repo_root)
+            # Prune forbidden / ephemeral directories early
+            pruned = []
+            for d in sorted(dirs):
+                d_lower = d.lower()
+                if d_lower in FORBIDDEN_DIR_SEGMENTS or d_lower.endswith("_pf3_pack"):
+                    continue
+                if rel_dir.as_posix() == "template/_work/cache" and d_lower != "aligned":
+                    continue
+                pruned.append(d)
+            dirs[:] = pruned
+
+            for fname in sorted(files):
+                fpath = root_path / fname
+                arc = fpath.relative_to(repo_root).as_posix()
+                if not include_raw and fname.lower().endswith(".cr3"):
+                    continue
+                add_file(fpath, arc)
+
+    collected.sort(key=lambda item: item[1])
+    return collected
+
+
+def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
+    """Audit an existing Track B ZIP archive for hygiene, required entries, and leaked personal paths."""
+    if not zip_path.is_file():
+        return {"ok": False, "error": f"ZIP 파일 없음: {zip_path}"}
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        names = [_norm(info.filename) for info in zf.infolist() if not info.is_dir()]
+        violations = audit_track_b_entries(names)
+        name_set = set(names)
+        missing = [req for req in REQUIRED_ENTRIES if req not in name_set]
+
+        personal_hits: list[dict] = []
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            norm = _norm(info.filename)
+            if os.path.splitext(norm)[1].lower() in TEXT_SCAN_SUFFIXES:
+                # Skip scanning this packager's own pattern definitions if bundled.
+                if norm == "template/_work/scripts/build_track_b_release.py":
+                    continue
+                try:
+                    content = zf.read(info.filename).decode("utf-8", errors="replace")
+                except Exception:
+                    continue
+                personal_hits.extend(scan_text_for_personal_paths(norm, content))
+
+    sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+
+    # Cross-check Track A EXE audit if present in the repo.
+    track_a_audit_path = repo_root / "app" / "build" / "packaging_audit.json"
+    track_a_status = None
+    if track_a_audit_path.is_file():
+        try:
+            a_data = json.loads(track_a_audit_path.read_text(encoding="utf-8"))
+            track_a_status = {
+                "audit_file": str(track_a_audit_path.relative_to(repo_root)).replace("\\", "/"),
+                "ok": bool(a_data.get("ok")),
+                "track_b_violations": [
+                    v for v in a_data.get("violations", []) if v.get("rule") == "track_b"
+                ],
+            }
+        except Exception as exc:
+            track_a_status = {"ok": False, "error": str(exc)}
+
+    ok = not violations and not missing and not personal_hits
+    if track_a_status is not None and not track_a_status.get("ok", False):
+        ok = False
+
+    return {
+        "ok": ok,
+        "zip_path": str(zip_path),
+        "zip_size_bytes": zip_path.stat().st_size,
+        "zip_sha256": sha256,
+        "entry_count": len(names),
+        "violations": violations,
+        "required_entries_missing": missing,
+        "personal_path_hits": personal_hits,
+        "track_a_separation": track_a_status,
+    }
+
+
+def build_track_b_zip(
+    output_zip: Path | None = None,
+    audit_json: Path | None = None,
+    repo_root: Path = REPO_ROOT,
+    include_raw: bool = True,
+) -> dict:
+    """Build the Track B ZIP atomically and run full packaging audit."""
+    out_zip = Path(output_zip) if output_zip else (repo_root / "dist" / DEFAULT_ZIP_NAME)
+    out_audit = Path(audit_json) if audit_json else (out_zip.parent / DEFAULT_AUDIT_NAME)
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+
+    files = collect_track_b_files(repo_root=repo_root, include_raw=include_raw)
+    if not files:
+        raise RuntimeError("Track B 패키지에 포함할 파일을 찾지 못했습니다.")
+
+    partial = out_zip.with_suffix(out_zip.suffix + ".partial")
+    if partial.exists():
+        partial.unlink()
+    try:
+        with zipfile.ZipFile(partial, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+            for abs_path, arcname in files:
+                zf.write(abs_path, arcname=arcname)
+        os.replace(partial, out_zip)
+    finally:
+        if partial.exists():
+            partial.unlink()
+
+    report = audit_zip_file(out_zip, repo_root=repo_root)
+    audit_partial = out_audit.with_suffix(out_audit.suffix + ".partial")
+    audit_partial.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(audit_partial, out_audit)
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Build and audit standalone Track B ZIP release.")
+    parser.add_argument("--output", type=Path, default=DEFAULT_DIST_DIR / DEFAULT_ZIP_NAME, help="Output ZIP path")
+    parser.add_argument("--audit-json", type=Path, default=None, help="Audit JSON output path")
+    parser.add_argument("--audit-only", action="store_true", help="Audit an existing ZIP without rebuilding")
+    parser.add_argument("--no-raw", action="store_true", help="Exclude large .CR3 RAW files (for fast test builds)")
+    args = parser.parse_args(argv)
+
+    if args.audit_only:
+        report = audit_zip_file(args.output, repo_root=REPO_ROOT)
+    else:
+        report = build_track_b_zip(
+            output_zip=args.output,
+            audit_json=args.audit_json,
+            repo_root=REPO_ROOT,
+            include_raw=not args.no_raw,
+        )
+
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0 if report.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,9 +1,7 @@
 # Canon 33³ LUT PF3 픽스 제작 템플릿 (바이브코딩용)
 
-Lightroom/ACR 프리셋(필름 룩 등)을 **Canon 카메라에 등록 가능한 33³ LUT 픽처 스타일(PF3)** 로 옮기는 작업 폴더다.
-「포트라400 픽스」 프로젝트에서 Portra 400 산출물을 모두 걷어 내고, 어떤 프리셋에도 다시 쓸 수 있는 원본·기준본·스크립트만 남겼다.
-
-> 원본 프로젝트(Portra 400 결과물·실험 파일·전체 로그)는 `D:\사진들\포트라400 픽스` 에 그대로 남아 있다. 이 폴더(`D:\사진들\Canon_PF3_제작_템플릿`)는 그 복사본을 템플릿으로 정리하고 파일명을 장면 이름으로 바꾼 것이다.
+Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로필(`.xmp`, `crs:RGBTable` 내장)을 **Canon 카메라에 등록 가능한 33³ LUT 픽처 스타일(PF3)** 로 옮기는 Track B 제작 템플릿 폴더다.
+공통 에이전트 규범과 명시적 비목표는 저장소 루트 [`../AGENTS.md`](../AGENTS.md) 및 [`../docs/product-direction.md`](../docs/product-direction.md) 를 따른다.
 
 ---
 
@@ -87,37 +85,40 @@ Lightroom/ACR 프리셋(필름 룩 등)을 **Canon 카메라에 등록 가능한
 ## 2. 절대 규칙
 1. ①②③④ 파일은 1바이트도 수정·삭제·이름변경하지 않는다. ①' `<ID>.xmp` 는 스크립트가 절대 쓰지 않으며, 사용자는 삭제·이름변경하지 않고 4개 0 설정(`LensProfileEnable`/`Sharpness`/`AutoLateralCA`/`ColorNoiseReduction`)을 유지한다(프리셋 적용으로 Lightroom 이 갱신하는 것은 허용).
 2. 스크립트는 `_work` 안에만 쓴다. 예외: `pack.py` → 루트에 `<STYLE>_PF3_Pack\` 생성.
-3. 카메라 등록 도구 폴더 `D:\사진들\Canon_PF3_카메라등록\` 의 파일은 **읽기/실행만** 한다(수정 금지).
+3. 카메라 등록 도구 폴더 `../camera-register/` 의 파일은 **읽기/실행만** 한다(수정 금지).
 4. 항상 venv 파이썬을 쓴다: `_work\.venv\Scripts\python.exe` (작업 디렉터리 `_work\scripts`).
 5. DPP4Lib 는 PF3 의 0x40001070/71 테이블을 무시한다 → DPP 렌더로 결과 PF3 를 미리보기할 수 없다. 최종 확인은 카메라에서.
-6. **출처 표기 금지**: 픽스 이름(PF3 스타일명·파일명·팩 폴더명)과 모든 생성 문서·리포트·매니페스트·안내 문구에 **RNI 팩에서 가져왔다는 언급(`RNI` 등)을 일절 넣지 않는다.**
+6. **출처 표기 금지**: 픽스 이름(PF3 스타일명·파일명·팩 폴더명)과 모든 생성 문서·리포트·매니페스트·안내 문구에 특정 상용 프리셋 팩 출처 언급(`RNI` 등)을 일절 넣지 않는다.
+7. **명시적 비목표 준수**: 사진 촬영 기능 · 풀 GUI 편집기 · `.cube`/XMP 내보내기 · 타 브랜드 출력 · 하이브리드 PF3 를 추가하지 않는다.
 
 ---
 
 ## 3. 파이프라인 (`_work\scripts`, 실행 순서)
 
-작업 디렉터리: `cd "D:\사진들\Canon_PF3_제작_템플릿\_work\scripts"`, 파이썬: `..\.venv\Scripts\python.exe` (아래에선 `py` 로 표기)
+작업 디렉터리: `cd template\_work\scripts`, 파이썬: `..\.venv\Scripts\python.exe` (아래에선 `py` 로 표기)
 스타일 이름: `set PF3_STYLE_NAME=MyFilm_v1` (ASCII, 31자 이하) 또는 각 스크립트에 `--name=MyFilm_v1`.
+경로 재정의 환경변수(필요 시만): `CANON_PSE_DIR`(Picture Style Editor 설치 폴더), `CANON_REGISTER_CLI`(`register_pf3_cli.py` 경로), `ADOBE_LCP_DIR`(Adobe 렌즈 프로필 폴더).
 
 | 단계 | 명령 | 역할 / 산출물 | 무게 |
 |---|---|---|---|
 | 0 | `py check_env.py` | venv·패키지·Canon DLL·베이스 PF3·입력 파일·캐시 자가 점검, 기본 `<ID>.xmp` 4개 0 설정·기준본 렌즈 상태 vs `LENS_ON_ADOBE` 대조 (읽기 전용) | 가벼움 |
 | (0b) | `py render_bases.py <ID> Standard,Neutral,Faithful` | `renders\` 가 없을 때만. DPP4Lib 베이스 렌더 (이미 12장 있음) | 무거움 |
-| 1 | `py validate_tiffs.py` | 새 `<ID>.tif`·Adobe 기준본·Hald 쌍 규격 검사 + 타깃 TIFF/사이드카의 렌즈교정·샤프닝·색수차·색노이즈 = 0 검사(`WARN`), 프로필 `INFO` → `reports\data_validation_tiffs.json` | 보통 |
-| 2 | `py prep_targets.py` | 타깃 TIFF → 선형 AdobeRGB, 렌더 크기로 축소 → `cache\targets\` | 보통 |
-| 3 | `py register.py` | 타깃을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_target.npy`, `reports\registration.json` | 보통 |
+| 1 | `py validate_tiffs.py` | 새 `<ID>.tif`·Adobe 기준본·Hald 쌍 규격 검사 + 타깃 TIFF/사이드카의 렌즈교정·샤프닝·색수차·색노이즈 = 0 검사(`WARN`), 프로필 `INFO` → `reports\data_validation_tiffs.json` *(XMP 직접 임포트 시 생략 가능)* | 보통 |
+| 2 | `py prep_targets.py` | 타깃 TIFF → 선형 AdobeRGB, 렌더 크기로 축소 → `cache\targets\` *(XMP 단독 시 생략 가능)* | 보통 |
+| 3 | `py register.py` | 타깃을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_target.npy`, `reports\registration.json` *(XMP 단독 시 생략 가능)* | 보통 |
 | 4 | `py build_T.py [--with-photos[=0.2]]` | T: Adobe Standard → 타깃 룩 33³ (Hald 기반, 사진 LOO 진단) → `cache\G_T33.npy`, `reports\T_build.json` | 무거움 |
+| 4 (대안) | `py build_T.py --from-xmp=<PROFILE.xmp>` | `crs:RGBTable` 이 내장된 Adobe 크리에이티브 프로필 `.xmp` 를 직접 디코드해 **T** (`cache\G_T33.npy`) 생성 (Hald 내보내기 불필요; 정합 사진이 있으면 LOO 진단 자동 수행) | 가벼움 |
 | 5 | `py build_lut.py [--base Standard]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
 | 6 | `py build_pf3.py --name=MyFilm_v1` | `PSE_Standard.pf3` 베이스에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B) | 보통 |
 | 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과 필요 — 아래 주의 참고 | 무거움 |
 | 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png` | 보통 |
 | 8 | `py check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3` | PF3 규격 + Canon DLL 판독 + 단조성 검사 | 가벼움 |
-| 9 | `py validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3` | 카메라 등록 도구의 `_validate_pf3_before_arm` 그대로 실행 | 가벼움 |
+| 9 | `py validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3` | 카메라 등록 사전 규격 검증 (저장소 `camera-register/` AST 검증 또는 단독 배포 내장 규격) | 가벼움 |
 | 10 | `py pack.py --name=MyFilm_v1` | 루트 `MyFilm_v1_PF3_Pack\` 로 복사 + SHA256/DLL 재검증 → `reports\pack_manifest.json` | 가벼움 |
 
-보조 모듈(직접 실행 안 함): `common.py`(경로·명명, `crs:*` XMP 읽기 헬퍼 `parse_crs`/`crs_settings`/`lens_mismatch`), `data.py`(정합 데이터 로드), `color.py`, `lutfit.py`, `model.py`, `pf3io.py`, `dpp.py`, `acr_table.py`(.acr RGBTable 디코더), `native_model.py`, `lcp.py`(렌즈 비네팅 모델, 고급/선택), `pf3_dump.py`(PF3 덤프), `native_calib.py`(Native 전용 1회 보정).
+보조 모듈(직접 실행 안 함): `common.py`(경로·자동탐색·명명, `crs:*` XMP 읽기 헬퍼), `data.py`(정합 데이터 로드), `color.py`, `lutfit.py`, `model.py`, `pf3io.py`, `dpp.py`, `acr_table.py`(.acr RGBTable 디코더), `xmp_profile.py`(Adobe 크리에이티브 프로필 XMP `crs:RGBTable` 임포터), `native_model.py`, `lcp.py`(렌즈 비네팅 모델, 고급/선택), `pf3_dump.py`(PF3 덤프), `native_calib.py`(Native 전용 1회 보정).
 
-**Native PF3 주의**: `native_calib.py` 는 `ref_pf3\compare_0.pf3`, `ref_pf3\profile_2.pf3` 가 필요한데 템플릿 정리 때 제거했다. `--native` 가 필요할 때만 원본 폴더 `D:\사진들\포트라400 픽스\_work\ref_pf3\` 에서 두 파일을 복사해 온다. Native PF3 는 크기가 434,511 B 가 아니므로 등록 도구가 아니라 EOS Utility 3 에서 직접 등록한다.
+**Native PF3 주의**: `native_calib.py` 는 `ref_pf3\compare_0.pf3`, `ref_pf3\profile_2.pf3` 가 필요한데 템플릿 기본 구성에서 제외되어 있다. `--native` 가 필요할 때만 별도 보관된 두 기준 파일을 `template\_work\ref_pf3\` 에 복사해 온다. Native PF3 는 크기가 434,511 B 가 아니므로 등록 도구가 아니라 EOS Utility 3 에서 직접 등록한다.
 
 ---
 
@@ -131,50 +132,52 @@ Lightroom/ACR 프리셋(필름 룩 등)을 **Canon 카메라에 등록 가능한
 | LUT 테이블 | `0x40001070`, `0x40001071` — 12-bit, 3채널, 33³ (헤더 `<HHH>` = `(12, 3, 33)`), 채널별 단조 |
 | 기본 파라미터 0x115 | contrast / saturation / color tone = 0 (샤프니스는 템플릿 값 유지) |
 | 스타일 이름 | ASCII, 31자 이하 |
-| 판독 검증 | `C:\Program Files\Canon\Picture Style Editor\EdsCFParse.dll` 로 열려야 함 (`check_pf3.py`) |
+| 판독 검증 | 사용자 PC 에 설치된 Canon Picture Style Editor 의 `EdsCFParse.dll` 로 열려야 함 (`check_pf3.py`, `CANON_PSE_DIR` 로 경로 지정 가능) |
 
 ---
 
-## 5. 카메라 등록 (`D:\사진들\Canon_PF3_카메라등록\`)
+## 5. 카메라 등록 (Track A 앱 권장 / 보조: `../camera-register/`)
 
 ### 5-1. 사전 검증 (카메라 불필요, 읽기 전용)
 ```bat
-cd /d "D:\사진들\Canon_PF3_제작_템플릿\_work\scripts"
+cd /d template\_work\scripts
 ..\.venv\Scripts\python.exe check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3
 ..\.venv\Scripts\python.exe validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3
 ```
-`validate_for_camera.py` 는 `D:\사진들\Canon_PF3_카메라등록\_scripts\register_pf3_cli.py` 의 `_validate_pf3_before_arm` 과 `EXPECTED_LUT_PF3_SIZE` 를 AST 로 꺼내 그대로 실행한다(그 모듈은 최상단에서 `frida` 를 import 하므로 직접 import 하지 않음). `[검증 통과]` + exit 0 이어야 한다.
+`validate_for_camera.py` 는 `CANON_REGISTER_CLI` 환경변수 또는 저장소 상대경로 `../camera-register/_scripts/register_pf3_cli.py` 의 `_validate_pf3_before_arm` 과 `EXPECTED_LUT_PF3_SIZE` 를 AST 로 꺼내 실행하며(`frida` 미임포트), Track B 단독 배포 패키지에서는 동일한 내장 규격으로 검증한다. `[검증 통과]` + exit 0 이어야 한다.
 
 ### 5-2. 등록 절차 (EOS R7 등 검증 기종)
-1. 카메라 USB 연결·전원 ON (카메라 픽처 스타일은 Standard 권장).
-2. `1. EOS Utility 3 직접 실행` → 카메라 설정 → 픽처 스타일(사용자 정의 등록) 창을 열어 둔다.
-3. `2. PF3 파일 등록 실행 (...).bat` 에 434,511 B LUT `.pf3` 를 드래그 앤 드롭(또는 더블클릭 후 선택) → 검은 창에 `[검증 통과]` → `[준비 완료!]` 확인.
-4. EOS Utility 3 에서 User Def. 1~3 탭 선택 → 폴더 아이콘으로 `.pf3` 를 **다시** 선택.
-5. 검은 창 `[컴파일 성공]` 확인 후 EOS Utility 3 `[OK]`.
-6. `[등록 성공!]` 후 자동 detach 되면 완료. 로그는 `_logs\`.
+- **기본 권장 경로**: 완성된 `434,511` B `.pf3` 파일을 Track A 일반 사용자용 단일 EXE 앱(`CanonBetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 진행한다.
+- **보조 경로 (`../camera-register/` 직접 사용)**:
+  1. 카메라 USB 연결·전원 ON (카메라 픽처 스타일은 Standard 권장).
+  2. EOS Utility 3 실행 → 카메라 설정 → 픽처 스타일(사용자 정의 등록) 창을 열어 둔다.
+  3. `camera-register\2. PF3 파일 등록 실행 (...).bat` 에 434,511 B LUT `.pf3` 를 드래그 앤 드롭(또는 더블클릭 후 선택) → `[검증 통과]` → `[준비 완료!]` 확인.
+  4. EOS Utility 3 에서 User Def. 1~3 탭 선택 → 폴더 아이콘으로 `.pf3` 를 **다시** 선택.
+  5. `[컴파일 성공]` 확인 후 EOS Utility 3 `[OK]`.
+  6. `[등록 성공!]` 후 자동 detach 되면 완료. 로그는 `camera-register\_logs\`.
 * 새 기종 최초 1회는 `3. 읽기전용 안전 관찰 모드` 로 먼저 확인.
 * 슬롯을 연속 등록할 땐 하나 등록 후 EOS Utility 3 를 재시작.
-* 참고: 등록 도구의 기본 PF3 폴더/바로가기(`4. PF3 파일 모음 폴더 (Portra400_PF3_Pack)`)는 원본 프로젝트를 가리킨다. 새 PF3 는 파일 선택 창이나 드래그 앤 드롭으로 지정하면 된다.
 
 ---
 
 ## 6. 새 픽스 제작용 바이브코딩 프롬프트 예시
 
 ```text
-작업 폴더: D:\사진들\<새 픽스 폴더>  (이 템플릿 복사본). README.md 를 먼저 읽고 규칙을 지켜라.
+저장소 루트의 AGENTS.md 와 template/README.md 를 먼저 읽고 규칙을 지켜라.
 목표: Lightroom 프리셋 "<프리셋 이름>" 을 Canon 33³ LUT PF3 로 만든다. 스타일 이름 = <MyFilm_v1>.
-입력: 루트에 01_flowers.tif / 02_sky_tree.tif / 03_backlight.tif / 04_portrait.tif (새 프리셋, 16-bit AdobeRGB, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 프로필 = 프리셋 지정 또는 Adobe Standard)와 HaldCLUT_Identity.tif 를 넣어 두었다.
+입력: template/ 루트에 01_flowers.tif / 02_sky_tree.tif / 03_backlight.tif / 04_portrait.tif (새 프리셋, 16-bit AdobeRGB, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 프로필 = 프리셋 지정 또는 Adobe Standard)와 HaldCLUT_Identity.tif 를 넣어 두었다.
 순서:
- 1) _work\scripts 에서 ..\.venv\Scripts\python.exe check_env.py → validate_tiffs.py 를 돌리고 FAIL/WARN 을 보고하라.
+ 1) template/_work/scripts 에서 ..\.venv\Scripts\python.exe check_env.py → validate_tiffs.py 를 돌리고 FAIL/WARN 을 보고하라.
  2) prep_targets.py → register.py → build_T.py (photo LOO 에서 Hald-T 가 크게 빗나가면 --with-photos 로 재실행)
     → build_lut.py → build_pf3.py --name=<MyFilm_v1> → preview_grid.py 순으로 실행하고, 단계별 ΔE2000 요약을 보고하라.
  3) check_pf3.py 와 validate_for_camera.py 로 pf3\<MyFilm_v1>_LUT.pf3 가 434,511 B / PSP / 0x40001070·71 (12,3,33) 규격인지 확인하라.
- 4) pack.py --name=<MyFilm_v1> 로 패키지를 만들고, 등록 절차(README 5절)를 안내하라.
-제약: 루트의 <ID>.CR3, <ID>.xmp, <ID>_AdobeStandard.*, HaldCLUT_Identity.png, HaldCLUT_AdobeStandard.tif 는 절대 수정 금지. D:\사진들\Canon_PF3_카메라등록 은 읽기/실행만.
-      무거운 단계(build_T/build_lut/render_bases)는 백그라운드로 실행하고 로그는 _work\logs 에 남겨라.
+ 4) pack.py --name=<MyFilm_v1> 로 패키지를 만들고, 등록 절차(template/README.md 5절)를 안내하라.
+제약: template/ 의 <ID>.CR3, <ID>.xmp, <ID>_AdobeStandard.*, HaldCLUT_Identity.png, HaldCLUT_AdobeStandard.tif 는 절대 수정 금지. camera-register/ 는 읽기/실행만.
+      무거운 단계(build_T/build_lut/render_bases)는 백그라운드로 실행하고 로그는 template/_work/logs 에 남겨라.
 ```
 
 짧은 변형 예시:
+* "`build_T.py --from-xmp=path/to/MyProfile.xmp` 로 XMP 크리에이티브 프로필을 직접 임포트해 `MyFilm_v1` PF3 를 만들고 검증해 줘."
 * "`build_lut.py --base Neutral` 로 Neutral 베이스 버전도 만들어 Standard 버전과 preview_grid ΔE 를 비교해 줘."
 * "하이라이트가 너무 밝다. `build_lut.py --knee 0.85:233` 로 매트 숄더를 넣은 v2 를 만들어 줘."
 * "카메라 등록 전 `pf3\*.pf3` 전부 `check_pf3.py`, `validate_for_camera.py` 로 검증만 해 줘."

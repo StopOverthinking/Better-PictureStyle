@@ -710,7 +710,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 - Studio UI는 영문 하드코딩이라 한국어 사용자의 진입 장벽이 됩니다.
 - 저장소 곳곳에 원래 PC의 절대경로가 남아 있습니다([`README.md` §3 "로컬 경로 확인"](../README.md), `setup.ps1` 4단계가 점검합니다).
   - [`template/_work/scripts/common.py`](../template/_work/scripts/common.py) `PSE_DIR = C:\Program Files\Canon\Picture Style Editor`
-  - [`validate_for_camera.py`](../template/_work/scripts/validate_for_camera.py) `TOOL = D:\사진들\Canon_PF3_카메라등록\…`
+  - [`validate_for_camera.py`](../template/_work/scripts/validate_for_camera.py) `TOOL = <원 작업 PC 절대경로>\register_pf3_cli.py` *(B1 에서 상대경로·환경변수로 정리 완료)*
   - [`lcp.py`](../template/_work/scripts/lcp.py) `LCP_DIR`
   - [`SKILL.md`](../skills/canon-pf3-lut-workflow/SKILL.md) 안의 사용자 홈 / 개인 폴더 경로
   - `check_pf3.py` docstring

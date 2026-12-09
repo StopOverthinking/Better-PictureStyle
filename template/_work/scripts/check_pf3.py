@@ -1,7 +1,7 @@
 """Validate PF3 files against the camera-registration LUT spec (read-only).
 Usage: check_pf3.py <file.pf3> [...]      exit code 1 if any file fails.
 
-Spec (same rule as D:\\사진들\\Canon_PF3_카메라등록\\_scripts\\register_pf3_cli.py::_validate_pf3_before_arm, plus DLL checks):
+Spec (same rule as camera-register/_scripts/register_pf3_cli.py::_validate_pf3_before_arm, plus DLL checks):
   * size == 434,511 bytes, bytes[4:7] == b"PSP"
   * Canon EdsCFParse opens it; 0x40001070 / 0x40001071 are 12-bit 33^3 tables (header <HHH> = 12, 3, 33)
   * reports title, base style id (0x114), basic params (0x115), table monotonicity."""

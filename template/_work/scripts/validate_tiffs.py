@@ -58,6 +58,8 @@ for kind, f in files:
             if kind == "target" and r["xmp_CameraProfile"] not in (None, "Adobe Standard"):
                 problems.append(f"INFO {f.name}: CameraProfile={r['xmp_CameraProfile']!r} (프리셋이 지정한 프로필이면 정상. 아니면 Adobe Standard 로 "
                                 "맞춰 다시 내보내기. 프로필 차이는 Hald 에 안 담기므로 build_T.py --with-photos 권장)")
+            if kind == "target" and r["xmp_RGBTable"]:
+                problems.append(f"INFO {f.name}: crs:RGBTable 감지됨 (원본 크리에이티브 프로필 .xmp 가 있다면 build_T.py --from-xmp=<PROFILE.xmp> 로 직접 임포트 가능)")
         if kind == "adobe" and img:
             lens = r["xmp_LensProfileEnable"]; exp = "1" if img in common.LENS_ON_ADOBE else "0"
             if lens is not None and lens != exp:
