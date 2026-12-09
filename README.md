@@ -1,22 +1,16 @@
 # Better Picture Style
 
-라이트룸 프리셋이나 LUT(`.cube` / `.pf3`)의 색감을 **내 캐논 카메라의 픽처 스타일**로 넣어,
-JPEG 촬영 때 바로 그 색감을 쓸 수 있게 해주는 도구입니다.
+마음에 드는 색감을 **내 캐논 카메라의 픽처 스타일**로 넣어, JPEG 촬영 때 바로 쓸 수 있게 해주는 도구입니다.
+
+- **대부분의 분들은 앱 하나(Track A)면 충분합니다.** 받아서 실행하고, 카메라에 넣으면 끝입니다.
+- 내 라이트룸 프리셋으로 나만의 색감을 직접 만들고 싶다면 심화 키트(Track B)를 추가로 쓰세요.
 
 ---
 
-## 나에게 맞는 방법 고르기
+## Better Picture Style 앱 (Track A · 기본)
 
-| | **Track A — 간편 앱** | **Track B — AI 에이전트 제작** |
-|---|---|---|
-| 이런 분께 | 이미 `.pf3` / `.cube` 파일이 있고 카메라에 넣기만 하면 되는 분 | 내 라이트룸 프리셋 · 색감을 직접 `.pf3` 로 만들고 싶은 분 |
-| 방식 | 앱에서 파일 선택 → 간단 조정 → 카메라 등록 | AI 에이전트가 만들기부터 검증까지 대신 진행 |
-| 받을 파일 | `BetterPictureStyle.exe` | `canon-pf3-track-b.zip` |
-| 다운로드 | [Track A 릴리스](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-a-v1.0.0) | [Track B 릴리스](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-b-v1.0.0) |
-
----
-
-## Track A: 간편 앱으로 카메라에 넣기 (Better Picture Style)
+함께 배포되는 `.pf3` 파일, 또는 내가 가진 `.pf3` / `.cube` 파일의 **정밀한 색 정보를 손실 없이** 내 캐논 카메라에 적용해 주는 기본 앱입니다.
+처음 쓰는 분은 여기서 시작하세요.
 
 **준비물**: Windows 10/11 · Canon EOS Utility 3 · USB 케이블
 
@@ -29,14 +23,32 @@ JPEG 촬영 때 바로 그 색감을 쓸 수 있게 해주는 도구입니다.
 
 ---
 
-## Track B: AI 에이전트로 내 프리셋을 PF3 로 만들기
+## 나만의 PF3 직접 만들기 (Track B · 심화)
+
+배포된 `.pf3` 외에, **내가 쓰는 라이트룸 프리셋이나 나만의 고유한 색감**을 직접 `.pf3` 로 만들고 싶을 때 쓰는 AI 에이전트 제작 키트입니다.
+만든 `.pf3` 는 위의 Better Picture Style 앱으로 그대로 카메라에 등록합니다.
+
+### 일반 변환기와 무엇이 다른가요?
+
+1. **비슷한 흉내가 아닌 온전한 3D 색감**
+   단순한 커브나 수식으로 "비슷하게" 맞추지 않고, 카메라 바디의 정밀한 3D 색감 테이블을 그대로 채웁니다.
+   그림자 틴트, 피부톤 보호, 하이라이트 롤오프 같은 필름 특유의 복합적인 색감이 뭉개지지 않고 유지됩니다.
+
+2. **라이트룸과 캐논의 기본 색감 차이까지 실사 보정**
+   프리셋 숫자만 그대로 옮기면 캐논 기본 색감과 어긋나기 마련입니다.
+   실제 캐논 RAW 와 라이트룸 현상 결과를 대조해, 카메라 JPEG 에서도 라이트룸과 가장 가까운 색이 나오도록 보정합니다.
+   `.cube` 파일이 없는 일반 라이트룸 슬라이더 · 커브 프리셋도 그대로 옮길 수 있습니다.
+
+3. **복잡한 진단과 미세 조정은 AI 에이전트가 대신**
+   PC 환경 점검, 라이트룸 내보내기 설정 실수 감지, 색 오차 검증은 물론
+   "피부톤을 조금만 부드럽게" 같은 반복적인 미세 조정까지 AI 에이전트와 대화로 해결합니다.
 
 **준비물**: Windows 10/11 · Canon Picture Style Editor · EOS Utility 3 · AI 에이전트(Claude Code 등) · (선택) Lightroom Classic
 
 1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-b-v1.0.0)에서 `canon-pf3-track-b.zip` 을 받아 압축을 풉니다.
 2. AI 에이전트에서 압축을 푼 폴더를 열고 "내 프리셋을 PF3 로 만들어줘" 라고 요청합니다.
 3. 에이전트 안내에 따라 동봉된 샘플 사진 · 색상표에 프리셋을 입혀 내보내거나, 색감 테이블이 들어 있는 어도비 프로필(`.xmp`) 파일을 전달합니다.
-4. 자동으로 만들어진 `.pf3` 를 카메라에 등록합니다. (Track A 앱으로 등록해도 됩니다.)
+4. 자동으로 만들어진 `.pf3` 를 Better Picture Style 앱(Track A)으로 카메라에 등록합니다.
 
 ---
 
