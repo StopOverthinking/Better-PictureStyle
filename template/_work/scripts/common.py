@@ -98,6 +98,47 @@ LENS_ON_RMAX = 0.62
 
 # PF3 title (ASCII, <= 31 chars). Override per run:  set PF3_STYLE_NAME=MyFilm_v1
 STYLE_NAME = os.environ.get("PF3_STYLE_NAME", "NewStyle")
+STYLE_NAME_MAX = 31                  # PF3 title field 0x40001002 = 31 ASCII bytes + NUL
+_WIN_INVALID_NAME_CHARS = set('<>:"/\\|?*')
+
+
+def style_name_error(name):
+    """None if `name` is a valid style name, else a Korean error message.
+    Rules (AGENTS.md §1/§5): printable ASCII, 1..31 chars; it becomes a file and folder name
+    (<NAME>_LUT.pf3, <NAME>_PF3_Pack), so path separators, Windows-invalid file name characters,
+    leading/trailing spaces, a trailing dot and dot-only names are rejected."""
+    if not isinstance(name, str) or not name:
+        return "스타일 이름이 비어 있습니다 (--name=<STYLE> 또는 PF3_STYLE_NAME)"
+    if not name.isascii() or any(not (0x20 <= ord(c) < 0x7F) for c in name):
+        return f"스타일 이름은 출력 가능한 ASCII 문자만 쓸 수 있습니다: {name!r}"
+    if len(name) > STYLE_NAME_MAX:
+        return f"스타일 이름은 최대 {STYLE_NAME_MAX}자입니다 (현재 {len(name)}자): {name!r}"
+    bad = sorted(set(name) & _WIN_INVALID_NAME_CHARS)
+    if bad:
+        return f"스타일 이름에 경로 구분자 · 파일 이름에 쓸 수 없는 문자 {''.join(bad)!r} 가 있습니다: {name!r}"
+    if name != name.strip() or name.endswith(".") or not name.strip("."):
+        return f"스타일 이름은 공백으로 시작 · 끝나거나 마침표로 끝날 수 없습니다: {name!r}"
+    return None
+
+
+def validate_style_name(name):
+    """Return `name` if valid (style_name_error), else raise ValueError with the reason."""
+    err = style_name_error(name)
+    if err:
+        raise ValueError(err)
+    return name
+
+
+def pf3_title(name, suffix=""):
+    """(title, warning) for the internal PF3 title (31-byte field, never truncated).
+    title = <name><suffix> (e.g. MyFilm_v1_LUT) when it fits, else the bare <name> with a WARN text; warning is None
+    when the suffixed title fits. Invalid names (style_name_error, > 31 chars) raise ValueError."""
+    validate_style_name(name)
+    full = f"{name}{suffix}"
+    if len(full) <= STYLE_NAME_MAX:
+        return full, None
+    return name, (f"WARN: PF3 내부 제목을 {name!r} 로 기록합니다: {full!r} 가 {len(full)}자로 "
+                  f"{STYLE_NAME_MAX}바이트 제목 한도를 넘음 (잘라서 기록하지 않음; 파일명은 {full}.pf3 그대로)")
 
 
 def discover_pse_dir() -> Path:
@@ -205,6 +246,98 @@ def aligned_adobe(i): return ALIGNED / f"{i}_adobe.npy"
 
 
 TIFS = {"adobe": tif_adobe, "target": tif_target}   # cache kind -> source TIFF
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Source manifest (cache invalidation): cache/source_manifest.json records, for every derived output written by
+# render_bases.py / prep_targets.py / register.py, the size + mtime_ns of each source it was derived from:
+#   {"version": 1, "outputs": {"<output>": {"sources": {"<source>": {"size": int, "mtime_ns": int} | null}}}}
+# Paths are relative to the template root (posix), absolute when outside it. An entry may instead carry
+# "stale": "<reason>" when an upstream step regenerated its input.
+#   strict=False (baseline / adobe outputs, renders): no entry or a missing source -> up to date (the repo ships
+#                 renders/ and cache/aligned/<ID>_adobe.npy without entries, and their sources may be absent).
+#   strict=True  (target outputs from the user's look export): no entry, a missing source or any difference -> stale.
+SOURCE_MANIFEST_NAME = "source_manifest.json"
+
+
+def source_manifest_path():
+    return CACHE / SOURCE_MANIFEST_NAME
+
+
+def _manifest_key(p):
+    p = Path(p).resolve()
+    try:
+        return p.relative_to(ROOT.resolve()).as_posix()
+    except ValueError:
+        return p.as_posix()
+
+
+def source_stamp(path):
+    """{"size", "mtime_ns"} of an existing file, else None."""
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return {"size": int(st.st_size), "mtime_ns": int(st.st_mtime_ns)}
+
+
+def load_source_manifest():
+    import json
+    try:
+        with open(source_manifest_path(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict) and isinstance(data.get("outputs"), dict):
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"version": 1, "outputs": {}}
+
+
+def _save_source_manifest(data):
+    import json
+    path = source_manifest_path(); path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=1, ensure_ascii=False, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def cache_status(output, sources, strict):
+    """(up_to_date: bool, reason: str) of `output` against its `sources` (see the manifest notes above)."""
+    if not Path(output).exists():
+        return False, "missing"
+    entry = load_source_manifest()["outputs"].get(_manifest_key(output))
+    if entry is None:
+        return (False, "no source record") if strict else (True, "no source record (baseline)")
+    if entry.get("stale"):
+        return False, f"stale ({entry['stale']})"
+    rec = entry.get("sources") or {}
+    for src in sources:
+        key = _manifest_key(src); cur = source_stamp(src); old = rec.get(key)
+        if cur is None:
+            if strict: return False, f"source missing: {Path(src).name}"
+            continue
+        if old is None:
+            if strict: return False, f"source not recorded: {Path(src).name}"
+            continue
+        if old != cur:
+            return False, f"source changed: {Path(src).name}"
+    return True, "up to date"
+
+
+def record_sources(output, sources):
+    """Record the current stamps of `sources` for `output` (call right after writing `output`)."""
+    data = load_source_manifest()
+    data["outputs"][_manifest_key(output)] = {"sources": {_manifest_key(s): source_stamp(s) for s in sources}}
+    _save_source_manifest(data)
+
+
+def invalidate_outputs(outputs, reason):
+    """Mark downstream `outputs` stale (an upstream input was regenerated) so the next step rebuilds them."""
+    data = load_source_manifest()
+    for o in outputs:
+        data["outputs"][_manifest_key(o)] = {"stale": str(reason)}
+    _save_source_manifest(data)
 
 
 def baseline_missing(imgs=None, base="Standard"):

@@ -21,28 +21,41 @@ and the target differ in lens profile state. With references and targets exporte
 AutoLateralCA/ColorNoiseReduction = 0 (common.CORR_ZERO, common.LENS_ON_ADOBE = set()) nothing is masked and every
 image uses the full frame. Sharpening / CA / colour-NR differences are suppressed by the 1-px blur + edge mask in data.load and
 by the box-downsampling in prep_targets.py; the per-image settings are recorded under "photo_settings"."""
-import common, sys, json, numpy as np
+import common, sys, json, math, argparse, numpy as np
 from color import srgb_enc, srgb_to_lab, de2000, ADOBE2SRGB, adobe_dec
 import xmp_profile
 
 N = 33
 
 
+DEFAULT_W_HALD = 0.2
+
+
+def _weight(text):
+    """--with-photos weight: finite number >= 0 (0 = Hald samples off, photos + Hald-T prior only)."""
+    try:
+        w = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"숫자가 아닙니다: {text!r}") from None
+    if not math.isfinite(w) or w < 0:
+        raise argparse.ArgumentTypeError(f"0 이상의 유한한 숫자여야 합니다: {text!r}")
+    return w
+
+
 def _parse_args(argv):
-    opt = {}
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if "=" in a:
-            k, v = a.split("=", 1)
-            opt[k] = v
-        elif a == "--from-xmp" and i + 1 < len(argv):
-            opt["--from-xmp"] = argv[i + 1]
-            i += 1
-        else:
-            opt[a] = ""
-        i += 1
-    return opt
+    """--from-xmp=<FILE> | --from-xmp <FILE>; --with-photos (= 0.2) | --with-photos=w | --with-photos w.
+    Unknown options / positional arguments -> exit 2."""
+    ap = argparse.ArgumentParser(prog="build_T.py", allow_abbrev=False,
+                                 description="T = AdobeStandard -> target look (33^3) -> cache/G_T33.npy")
+    ap.add_argument("--from-xmp", metavar="PROFILE.xmp", help="Adobe Creative Profile .xmp with crs:RGBTable")
+    ap.add_argument("--with-photos", nargs="?", const=DEFAULT_W_HALD, default=None, type=_weight, metavar="W",
+                    help=f"also fit on aligned photo pairs; Hald sample weight W (default {DEFAULT_W_HALD})")
+    a = ap.parse_args(argv)
+    if a.from_xmp is not None and not a.from_xmp.strip():
+        ap.error("--from-xmp 에 크리에이티브 프로필 .xmp 경로를 지정하세요")
+    if a.from_xmp is not None and a.with_photos is not None:
+        ap.error("--from-xmp 와 --with-photos 는 함께 사용할 수 없습니다")
+    return a
 
 
 def _grid(n):
@@ -52,14 +65,10 @@ def _grid(n):
 
 def main(argv=None):
     opt = _parse_args(sys.argv[1:] if argv is None else argv)
-    W_HALD = float(opt["--with-photos"] or 0.2) if "--with-photos" in opt else None
-    XMP_PATH = opt.get("--from-xmp")
+    W_HALD = opt.with_photos                  # None = Hald-only T; an explicit 0 really means weight 0
+    XMP_PATH = opt.from_xmp
 
     if XMP_PATH is not None:
-        if not XMP_PATH:
-            sys.exit("--from-xmp 에 크리에이티브 프로필 .xmp 경로를 지정하세요")
-        if W_HALD is not None:
-            sys.exit("--from-xmp 와 --with-photos 는 함께 사용할 수 없습니다")
         try:
             G_base, xmp_meta = xmp_profile.load_xmp_profile_as_srgb33(XMP_PATH, target_n=N)
         except (OSError, ValueError) as exc:
@@ -105,6 +114,19 @@ def main(argv=None):
 
     imgs = [i for i in common.IMAGES if (common.CACHE / "aligned" / f"{i}_target.npy").exists()]
     G_final = G_base
+    if imgs and XMP_PATH is not None:
+        print(f"WARN: --from-xmp 모드는 prep_targets/register 를 실행하지 않습니다. 이전 Lightroom 경로 실행에서 남은 "
+              f"cache/aligned/<ID>_target.npy ({', '.join(imgs)}) 를 사진 진단(xmp_T 진단 · build_lut 점수 · 미리보기)에 "
+              "그대로 사용합니다 -> 다른 룩의 보정본이면 수치가 이 프로필과 무관합니다(stale-risk). "
+              "필요하면 해당 target 캐시를 지우거나 이 룩의 <ID>.tif 로 prep_targets/register 를 다시 실행하세요.", flush=True)
+    elif imgs:
+        stale = [f"{i} ({why})" for i in imgs
+                 for ok, why in [common.cache_status(common.CACHE / "aligned" / f"{i}_target.npy",
+                                                     [common.CACHE / "targets" / f"{i}_target_linAdobe.npy",
+                                                      common.render_png(i)], strict=True)] if not ok]
+        if stale:
+            print("WARN: 정합 target 캐시가 최신이 아닐 수 있습니다: " + ", ".join(stale)
+                  + " -> prep_targets.py && register.py 를 먼저 실행하세요", flush=True)
     if imgs:
         import data
         D = {i: data.load(i) for i in imgs}
@@ -140,7 +162,7 @@ def main(argv=None):
         def fit_joint(tr):
             X = np.concatenate([S[i][0] for i in tr] + [hin])
             Y = np.concatenate([S[i][1] for i in tr] + [hout])
-            w = np.r_[np.ones(sum(len(S[i][0]) for i in tr)), np.full(len(hin), W_HALD or 0.2)]
+            w = np.r_[np.ones(sum(len(S[i][0]) for i in tr)), np.full(len(hin), DEFAULT_W_HALD if W_HALD is None else W_HALD)]
             return np.clip(fit_lut(X, Y, n=N, lam=1.0, w=w, prior=G_base), 0, 1)
 
         loo = {}

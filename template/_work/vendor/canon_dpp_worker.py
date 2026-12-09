@@ -71,6 +71,55 @@ def _hrc(x):
     return f"0x{int(x) & 0xffffffff:08X}"
 
 
+def _short_path(path: str) -> str | None:
+    """8.3 short form of an existing path via GetShortPathNameW, or None (no 8.3 names / not Windows)."""
+    if os.name != "nt":
+        return None
+    try:
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)  # private instance: no shared argtypes
+        fn = k32.GetShortPathNameW
+        fn.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+        fn.restype = ctypes.c_uint32
+        need = fn(path, None, 0)
+        if not need:
+            return None
+        buf = ctypes.create_unicode_buffer(need)
+        got = fn(path, buf, need)
+        return buf.value if 0 < got < need else None
+    except Exception:
+        return None
+
+
+def _ansi_code_page() -> str:
+    try:
+        return f"cp{ctypes.WinDLL('kernel32').GetACP()}"
+    except Exception:
+        return "ANSI"
+
+
+def ansi_path_bytes(path) -> bytes:
+    """Encode a path for *A (ANSI) Win32/DPP APIs the way canon_engine.win_bytes does (code page 'mbcs').
+    Characters the ANSI code page cannot represent fall back to the 8.3 short path; if that is unavailable or still
+    not representable, raise ValueError instead of passing a mangled ('?'-replaced or UTF-8) path."""
+    s = str(Path(path))
+    try:
+        return s.encode("mbcs")          # strict: unrepresentable characters raise UnicodeEncodeError
+    except LookupError:                  # no 'mbcs' codec (non-Windows)
+        return os.fsencode(s)
+    except UnicodeEncodeError:
+        pass
+    short = _short_path(s)
+    if short:
+        try:
+            return short.encode("mbcs")
+        except UnicodeEncodeError:
+            pass
+    raise ValueError(
+        f"RAW path cannot be represented in the Windows ANSI code page ({_ansi_code_page()}) and no 8.3 short "
+        f"path is available: {s!r}. Move the file to a folder whose path uses only characters of that code page "
+        "(e.g. ASCII), or enable 8.3 short names on the volume.")
+
+
 def validate_profile(path: Path):
     try:
         return validate_canon_scanner_profile(Path(path))
@@ -177,9 +226,10 @@ class DppCore:
         raw_path = str(Path(raw_path).resolve())
         if self.raw_path == raw_path and _pv(self.recipe):
             return
+        raw_bytes = ansi_path_bytes(raw_path)  # DppCreateFileStreamA is an ANSI API (not UTF-8)
         self.close_raw()
         fs = ctypes.c_void_p()
-        rc = self.CreateFileStreamA(os.fsencode(raw_path), 2, 0, ctypes.byref(fs))
+        rc = self.CreateFileStreamA(raw_bytes, 2, 0, ctypes.byref(fs))
         if rc != 0 or not _pv(fs):
             raise RuntimeError(f"DppCreateFileStreamA failed: {_hrc(rc)}")
         recipe = ctypes.c_void_p()

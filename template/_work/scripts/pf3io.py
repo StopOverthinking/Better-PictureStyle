@@ -38,7 +38,8 @@ def read_all(path, props=None):
 def write_all(path, props):
     """Serialize via Canon DLL (CREATE_ALWAYS + ReflectProperty). Returns sha256 of the result."""
     path = Path(path); path.parent.mkdir(parents=True, exist_ok=True)
-    assert common.WORK in path.resolve().parents, "refusing to write outside _work"
+    if common.WORK.resolve() not in path.resolve().parents:
+        raise PermissionError(f"refusing to write outside _work: {path}")
     order = [p for p, _ in E.PROPERTY_ORDER if p in props] + [p for p in props if p not in dict(E.PROPERTY_ORDER)]
     with E._EDS_CFP_LOCK:
         api = _api(); ref = None
@@ -56,7 +57,10 @@ def write_all(path, props):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def title_bytes(t):
-    t = t.encode("ascii", errors="replace")[:31]; return t + b"\x00" * (32 - len(t))
+    """32-byte PF3 title field: <= 31 ASCII bytes + NUL. Raises instead of silently truncating / replacing."""
+    b = t.encode("ascii")
+    if len(b) > 31: raise ValueError(f"PF3 title {t!r} is {len(b)} bytes (max 31)")
+    return b + b"\x00" * (32 - len(b))
 
 def identity_array(n=N):
     g = np.linspace(0, 1, n); return np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)
