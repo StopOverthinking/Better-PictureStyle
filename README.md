@@ -43,10 +43,10 @@
    PC 환경 점검, 라이트룸 내보내기 설정 실수 감지, 색 오차 검증은 물론
    "피부톤을 조금만 부드럽게" 같은 반복적인 미세 조정까지 AI 에이전트와 대화로 해결합니다.
 
-**준비물**: Windows 10/11 · Canon Picture Style Editor · EOS Utility 3 · AI 에이전트(Claude Code 등) · (선택) Lightroom Classic
+**준비물**: Windows 10/11 · Canon Picture Style Editor · EOS Utility 3 · AI 에이전트 앱(Codex · Claude Code · Antigravity 등) · (선택) Lightroom Classic
 
 1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-b-v1.0.0)에서 `canon-pf3-track-b.zip` 을 받아 압축을 풉니다.
-2. AI 에이전트에서 압축을 푼 폴더를 열고 "내 프리셋을 PF3 로 만들어줘" 라고 요청합니다.
+2. 사용 중인 AI 에이전트 앱(Codex · Claude Code · Antigravity 등)에서 압축을 푼 폴더를 열고 "내 프리셋을 PF3 로 만들어줘" 라고 요청합니다.
 3. 에이전트 안내에 따라 동봉된 샘플 사진 · 색상표에 프리셋을 입혀 내보내거나, 색감 테이블이 들어 있는 어도비 프로필(`.xmp`) 파일을 전달합니다.
 4. 자동으로 만들어진 `.pf3` 를 Better Picture Style 앱(Track A)으로 카메라에 등록합니다.
 
