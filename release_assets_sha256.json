@@ -14,18 +14,6 @@
       "target_path": "template/02_sky_tree_AdobeStandard.tif",
       "size_bytes": 193789364,
       "sha256": "df2d4ef24e8c002a73dc071980c1d7d8983d7c7f65abf2c15dd972d20510c38e"
-    },
-    {
-      "name": "03_backlight_AdobeStandard.tif",
-      "target_path": "template/03_backlight_AdobeStandard.tif",
-      "size_bytes": 193788694,
-      "sha256": "c0948573444f93adb0d1102f4a473800fd57219f4ea404f84e8fcdad24ba6797"
-    },
-    {
-      "name": "04_portrait_AdobeStandard.tif",
-      "target_path": "template/04_portrait_AdobeStandard.tif",
-      "size_bytes": 193788858,
-      "sha256": "0df6e44a23a6412db6e0619391ced377a9694ac9826166cb88a03d951af16c26"
     }
   ],
   "cr3_copies": [
@@ -40,18 +28,6 @@
       "target_path": "template/02_sky_tree_AdobeStandard.CR3",
       "size_bytes": 36225882,
       "sha256": "5490e6f3e2264879631b371b4236bc17d161abe14cdaef0601e8986bcf61bb1b"
-    },
-    {
-      "source_path": "template/03_backlight.CR3",
-      "target_path": "template/03_backlight_AdobeStandard.CR3",
-      "size_bytes": 26028890,
-      "sha256": "38d4d90a85b2ad30caac7c2992f00e255ce5c6795e669b77b1ff16ec903d863e"
-    },
-    {
-      "source_path": "template/04_portrait.CR3",
-      "target_path": "template/04_portrait_AdobeStandard.CR3",
-      "size_bytes": 33978714,
-      "sha256": "e8a52e9226865addcb183c52dac2034025c506f97fc95e74a0b5b3646078bbd1"
     }
   ]
 }

@@ -1,5 +1,6 @@
 """Validate PF3 files against the camera-registration LUT spec (read-only).
-Usage: check_pf3.py <file.pf3> [...]      exit code 1 if any file fails.
+Usage: check_pf3.py <file.pf3> [...]      exit code 1 if any file fails. Without arguments the base template
+(common.resolve_base_pf3: user base or runtime-generated base) is checked.
 
 Spec (same rule as camera-register/_scripts/register_pf3_cli.py::_validate_pf3_before_arm, plus DLL checks):
   * size == 434,511 bytes, bytes[4:7] == b"PSP"
@@ -14,7 +15,7 @@ import model as PM
 
 IDS = {v: k for k, v in E.PICTURE_STYLE_IDS.items()}
 bad = 0
-for arg in sys.argv[1:] or [str(common.BASE_PF3)]:
+for arg in sys.argv[1:] or [str(common.resolve_base_pf3())]:
     p = Path(arg); r = {"file": str(p)}; errs = []
     if not p.is_file(): print(json.dumps({"file": str(p), "ok": False, "errors": ["not found"]}, ensure_ascii=False)); bad += 1; continue
     b = p.read_bytes(); r["size"] = len(b); r["sha256_16"] = hashlib.sha256(b).hexdigest()[:16]

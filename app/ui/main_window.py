@@ -1,4 +1,4 @@
-"""Main window for Canon Better Picture Style (Track A).
+"""Main window for Better Picture Style (Track A).
 
 Icon-driven, low-text neutral studio-dark layout:
 - Top bar: title, 4-step progress, camera status pill + recheck/info icon buttons
@@ -236,7 +236,7 @@ class _PreviewStage(QFrame):
 
 
 class MainWindow(QMainWindow):
-    """Single-flow main screen for Canon Better Picture Style."""
+    """Single-flow main screen for Better Picture Style."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -826,7 +826,7 @@ class MainWindow(QMainWindow):
         dst_str, _ = QFileDialog.getSaveFileName(
             self,
             strings_ko.DIAGNOSTICS["button"],
-            "CanonBetterPictureStyle_Report.zip",
+            "BetterPictureStyle_Report.zip",
             "ZIP (*.zip)",
         )
         if not dst_str:

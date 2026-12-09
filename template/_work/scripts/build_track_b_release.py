@@ -6,11 +6,16 @@ Usage (from repository root or template/_work/scripts):
     python template/_work/scripts/build_track_b_release.py --output dist/custom.zip
 
 Guarantees (docs/product-direction.md §4.1 & §6.2 B4):
-  - Bundles ONLY Track B documents, skills, template assets, scripts, vendor wrappers,
-    setup.ps1, and release_assets_sha256.json.
-  - Excludes Track A EXE/app/, legacy studio/, camera-register/, Canon binaries (*.dll, *.icc),
-    virtual environments, caches/logs, and personal local files.
-  - Scans all packaged text files for leaked personal absolute paths (D:\\사진들, C:\\Users\\trudy, etc.).
+  - Bundles ONLY Track B documents, skills, template docs + Hald pair, scripts, tests, vendor wrappers, setup.ps1 and
+    release_assets_sha256.json.
+  - Template photos: exactly the bundled baseline set (BASELINE_IDS: RAW + sidecars, DPP4Lib renders, aligned Adobe
+    reference caches) plus HaldCLUT_AdobeStandard.tif. Any other RAW / sidecar / TIFF export, the large
+    <ID>_AdobeStandard.tif release assets and <ID>_AdobeStandard.CR3 copies (setup.ps1 restores both), target exports,
+    other renders/caches and PF3 files (bases or outputs) are never packaged; other _work output folders ship as
+    .gitkeep only.
+  - Excludes Track A EXE/app/, legacy studio/, camera-register/, Canon binaries/profiles (*.dll, *.icc, *.icm, *.bin),
+    PF3 (*.pf3), dumps, virtual environments, caches/logs and local files.
+  - Scans all packaged text files for personal absolute paths and commercial preset brand names.
   - Writes atomically (.partial -> os.replace) and saves dist/track_b_packaging_audit.json.
   - Exit code 1 if any audit violation or missing required entry is detected.
 """
@@ -54,6 +59,22 @@ SKILL_FILES = (
     "skills/canon-pf3-lut-workflow/SKILL.md",
 )
 
+# Bundled baseline photo set: template/<ID>.CR3 + sidecars, DPP4Lib renders and aligned Adobe Standard references.
+# Additional user RAWs are discovered at runtime (common.discover_images) but never packaged.
+BASELINE_IDS = ("01_flowers", "02_sky_tree")
+BASELINE_RENDER_STYLES = ("Standard", "Neutral", "Faithful")
+BASELINE_TEMPLATE_FILES = tuple(
+    f"template/{i}{suffix}" for i in BASELINE_IDS for suffix in (".CR3", ".xmp", "_AdobeStandard.xmp")
+) + ("template/HaldCLUT_AdobeStandard.tif",)
+BASELINE_RENDER_FILES = tuple(
+    f"template/_work/renders/{i}_{style}.png" for i in BASELINE_IDS for style in BASELINE_RENDER_STYLES
+)
+BASELINE_ALIGNED_FILES = tuple(
+    f"template/_work/cache/aligned/{i}_adobe{tail}.npy" for i in BASELINE_IDS for tail in ("", "_theta")
+)
+BASELINE_ENTRIES = BASELINE_TEMPLATE_FILES + BASELINE_RENDER_FILES + BASELINE_ALIGNED_FILES
+_BASELINE_LOWER = frozenset(e.lower() for e in BASELINE_ENTRIES)
+
 # Minimum contract entries that MUST exist in every Track B ZIP.
 REQUIRED_ENTRIES = (
     "AGENTS.md",
@@ -65,17 +86,25 @@ REQUIRED_ENTRIES = (
     "template/README.md",
     "template/CLAUDE.md",
     "template/HaldCLUT_Identity.png",
-    "template/HaldCLUT_AdobeStandard.tif",
     "template/_work/requirements.txt",
     "template/_work/scripts/common.py",
+    "template/_work/scripts/check_env.py",
+    "template/_work/scripts/render_bases.py",
     "template/_work/scripts/build_T.py",
     "template/_work/scripts/xmp_profile.py",
     "template/_work/scripts/build_lut.py",
     "template/_work/scripts/build_pf3.py",
     "template/_work/scripts/check_pf3.py",
     "template/_work/scripts/validate_for_camera.py",
-    "template/_work/ref_pf3/PSE_Standard.pf3",
-)
+    "template/_work/vendor/canon_engine.py",
+    "template/_work/ref_pf3/.gitkeep",
+) + BASELINE_ENTRIES
+
+# Non-photo files allowed directly in template/ besides the baseline set (other user inputs stay local).
+TEMPLATE_ROOT_FILES = {"readme.md", "claude.md", "haldclut_identity.png"}
+# Template-root files with a specific audit reason (checked after the baseline allow-list).
+RELEASE_ASSET_RE = re.compile(r".+_adobestandard\.(tif|tiff|cr2|cr3)")
+TARGET_EXPORT_RE = re.compile(r".+\.(tif|tiff|acr)")
 
 # Forbidden path / file rules inside Track B ZIP.
 FORBIDDEN_TOP_DIRS = {"app", "studio", "camera-register", "dist", ".git", ".claude", ".setup_download"}
@@ -85,22 +114,35 @@ FORBIDDEN_SUFFIXES = {
     ".exe": "track_a_or_binary_exe",
     ".icc": "canon_color_profile",
     ".icm": "canon_color_profile",
+    ".bin": "binary_blob",
+    ".dmp": "crash_dump",
+    ".pf3": "pf3_file",
+    ".cr2": "camera_raw",
+    ".cr3": "camera_raw",
+    ".crw": "camera_raw",
+    ".tif": "image_export",
+    ".tiff": "image_export",
+    ".npy": "derived_cache",
     ".pyc": "python_bytecode",
     ".pyo": "python_bytecode",
     ".lnk": "windows_shortcut",
 }
 FORBIDDEN_BASENAMES = {"thumbs.db", "desktop.ini", ".ds_store"}
 
-# Ephemeral _work subdirs where ONLY .gitkeep is allowed inside a clean release package.
-EMPTY_WORK_SUBDIRS = ("logs", "pack_src", "pf3", "ref_pf2", "reports", "studio_root")
+# _work subdirs where ONLY .gitkeep is allowed inside a clean release package.
+EMPTY_WORK_SUBDIRS = ("logs", "pack_src", "pf3", "ref_pf2", "ref_pf3", "renders", "reports", "studio_root")
+EMPTY_CACHE_SUBDIRS = ("aligned",)
 
-# Regex patterns for personal PC paths that must never leak into Track B text files.
+# Personal PC paths that must never leak into Track B text files (user profile paths of any account,
+# placeholders such as C:\Users\<계정>\ or %USERPROFILE% are fine).
 PERSONAL_PATH_PATTERNS = (
-    re.compile(r"D:\\사진들", re.IGNORECASE),
-    re.compile(r"C:\\Users\\trudy", re.IGNORECASE),
-    re.compile(r"포트라400\s*픽스"),
-    re.compile(r"Canon_PF3_카메라등록"),
-    re.compile(r"Canon_PF3_제작_템플릿"),
+    re.compile(r"[A-Za-z]:\\Users\\(?![<%{$])[^\\\s\"'<>`|]+\\", re.IGNORECASE),
+    re.compile(r"/Users/(?![<%{$])[^/\s\"'<>`|]+/"),
+)
+# Commercial preset-pack brand names: style names, file names, docs and reports use the user's own style name.
+BRAND_PATTERNS = (
+    re.compile(r"(?<![A-Za-z0-9])R[N]I(?![A-Za-z0-9])"),
+    re.compile(r"R[e]ally[\s_-]*N[i]ce[\s_-]*I[m]ages", re.IGNORECASE),
 )
 TEXT_SCAN_SUFFIXES = {".py", ".md", ".ps1", ".json", ".txt", ".yml", ".yaml", ".bat"}
 
@@ -126,29 +168,33 @@ def classify_track_b_entry(entry: str) -> str | None:
         return "ephemeral_env_or_cache"
     if name in FORBIDDEN_BASENAMES:
         return "os_junk"
-    suffix = os.path.splitext(name)[1]
-    if suffix in FORBIDDEN_SUFFIXES:
-        return FORBIDDEN_SUFFIXES[suffix]
+    if any(p.search(norm) for p in BRAND_PATTERNS):
+        return "brand_name_in_path"
 
-    # Template-specific hygiene rules
+    # Template-specific hygiene rules (checked before generic suffixes so the reason is specific)
     if len(parts) >= 2 and parts[0] == "template":
-        if len(parts) == 2:
-            if name != "haldclut_adobestandard.tif" and (
-                name.endswith("_adobestandard.tif") or name.endswith("_adobestandard.cr3")
-            ):
+        if lower in _BASELINE_LOWER:
+            return None
+        if len(parts) == 2 and name not in TEMPLATE_ROOT_FILES:
+            if RELEASE_ASSET_RE.fullmatch(name):
                 return "release_asset_or_copy"
-            if re.fullmatch(r"0[1-4]_.*\.(tif|tiff|acr)", name):
+            if TARGET_EXPORT_RE.fullmatch(name):
                 return "user_target_export"
-            if name == "haldclut_identity.tif":
-                return "user_target_export"
+            return "user_input_file"
         if any(seg.endswith("_pf3_pack") for seg in parts[1:]):
             return "user_pack_output"
         if len(parts) >= 4 and parts[1] == "_work":
             sub = parts[2]
             if sub in EMPTY_WORK_SUBDIRS and name != ".gitkeep":
                 return f"ephemeral_work_output:{sub}"
-            if sub == "cache" and not (len(parts) >= 4 and parts[3] == "aligned"):
+            if sub == "cache":
+                if len(parts) == 5 and parts[3] in EMPTY_CACHE_SUBDIRS and name == ".gitkeep":
+                    return None
                 return "ephemeral_work_cache"
+
+    suffix = os.path.splitext(name)[1]
+    if suffix in FORBIDDEN_SUFFIXES:
+        return FORBIDDEN_SUFFIXES[suffix]
     return None
 
 
@@ -164,11 +210,11 @@ def audit_track_b_entries(entries: Iterable[str]) -> list[dict]:
     return violations
 
 
-def scan_text_for_personal_paths(rel_path: str, text: str) -> list[dict]:
+def _scan(rel_path: str, text: str, patterns) -> list[dict]:
     hits: list[dict] = []
     norm = _norm(rel_path)
     for lineno, line in enumerate(text.splitlines(), start=1):
-        for pat in PERSONAL_PATH_PATTERNS:
+        for pat in patterns:
             if pat.search(line):
                 hits.append({
                     "entry": norm,
@@ -179,7 +225,15 @@ def scan_text_for_personal_paths(rel_path: str, text: str) -> list[dict]:
     return hits
 
 
-def collect_track_b_files(repo_root: Path = REPO_ROOT, include_raw: bool = True) -> list[tuple[Path, str]]:
+def scan_text_for_personal_paths(rel_path: str, text: str) -> list[dict]:
+    return _scan(rel_path, text, PERSONAL_PATH_PATTERNS)
+
+
+def scan_text_for_brand_names(rel_path: str, text: str) -> list[dict]:
+    return _scan(rel_path, text, BRAND_PATTERNS)
+
+
+def collect_track_b_files(repo_root: Path = REPO_ROOT) -> list[tuple[Path, str]]:
     """Collect (abs_path, arcname) pairs belonging to the Track B standalone package."""
     collected: list[tuple[Path, str]] = []
     seen_arcs: set[str] = set()
@@ -209,24 +263,21 @@ def collect_track_b_files(repo_root: Path = REPO_ROOT, include_raw: bool = True)
                 d_lower = d.lower()
                 if d_lower in FORBIDDEN_DIR_SEGMENTS or d_lower.endswith("_pf3_pack"):
                     continue
-                if rel_dir.as_posix() == "template/_work/cache" and d_lower != "aligned":
+                if rel_dir.as_posix() == "template/_work/cache" and d_lower not in EMPTY_CACHE_SUBDIRS:
                     continue
                 pruned.append(d)
             dirs[:] = pruned
 
             for fname in sorted(files):
                 fpath = root_path / fname
-                arc = fpath.relative_to(repo_root).as_posix()
-                if not include_raw and fname.lower().endswith(".cr3"):
-                    continue
-                add_file(fpath, arc)
+                add_file(fpath, fpath.relative_to(repo_root).as_posix())
 
     collected.sort(key=lambda item: item[1])
     return collected
 
 
 def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
-    """Audit an existing Track B ZIP archive for hygiene, required entries, and leaked personal paths."""
+    """Audit an existing Track B ZIP archive for hygiene, required entries, personal paths and brand names."""
     if not zip_path.is_file():
         return {"ok": False, "error": f"ZIP 파일 없음: {zip_path}"}
 
@@ -237,12 +288,13 @@ def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
         missing = [req for req in REQUIRED_ENTRIES if req not in name_set]
 
         personal_hits: list[dict] = []
+        brand_hits: list[dict] = []
         for info in zf.infolist():
             if info.is_dir():
                 continue
             norm = _norm(info.filename)
             if os.path.splitext(norm)[1].lower() in TEXT_SCAN_SUFFIXES:
-                # Skip scanning this packager's own pattern definitions if bundled.
+                # This packager holds the pattern definitions themselves.
                 if norm == "template/_work/scripts/build_track_b_release.py":
                     continue
                 try:
@@ -250,6 +302,7 @@ def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
                 except Exception:
                     continue
                 personal_hits.extend(scan_text_for_personal_paths(norm, content))
+                brand_hits.extend(scan_text_for_brand_names(norm, content))
 
     sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
 
@@ -269,7 +322,7 @@ def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
         except Exception as exc:
             track_a_status = {"ok": False, "error": str(exc)}
 
-    ok = not violations and not missing and not personal_hits
+    ok = not violations and not missing and not personal_hits and not brand_hits
     if track_a_status is not None and not track_a_status.get("ok", False):
         ok = False
 
@@ -282,6 +335,7 @@ def audit_zip_file(zip_path: Path, repo_root: Path = REPO_ROOT) -> dict:
         "violations": violations,
         "required_entries_missing": missing,
         "personal_path_hits": personal_hits,
+        "brand_name_hits": brand_hits,
         "track_a_separation": track_a_status,
     }
 
@@ -290,14 +344,13 @@ def build_track_b_zip(
     output_zip: Path | None = None,
     audit_json: Path | None = None,
     repo_root: Path = REPO_ROOT,
-    include_raw: bool = True,
 ) -> dict:
     """Build the Track B ZIP atomically and run full packaging audit."""
     out_zip = Path(output_zip) if output_zip else (repo_root / "dist" / DEFAULT_ZIP_NAME)
     out_audit = Path(audit_json) if audit_json else (out_zip.parent / DEFAULT_AUDIT_NAME)
     out_zip.parent.mkdir(parents=True, exist_ok=True)
 
-    files = collect_track_b_files(repo_root=repo_root, include_raw=include_raw)
+    files = collect_track_b_files(repo_root=repo_root)
     if not files:
         raise RuntimeError("Track B 패키지에 포함할 파일을 찾지 못했습니다.")
 
@@ -325,7 +378,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_DIST_DIR / DEFAULT_ZIP_NAME, help="Output ZIP path")
     parser.add_argument("--audit-json", type=Path, default=None, help="Audit JSON output path")
     parser.add_argument("--audit-only", action="store_true", help="Audit an existing ZIP without rebuilding")
-    parser.add_argument("--no-raw", action="store_true", help="Exclude large .CR3 RAW files (for fast test builds)")
     args = parser.parse_args(argv)
 
     if args.audit_only:
@@ -335,7 +387,6 @@ def main(argv: list[str] | None = None) -> int:
             output_zip=args.output,
             audit_json=args.audit_json,
             repo_root=REPO_ROOT,
-            include_raw=not args.no_raw,
         )
 
     print(json.dumps(report, indent=2, ensure_ascii=False))

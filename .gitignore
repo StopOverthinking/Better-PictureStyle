@@ -8,9 +8,6 @@ venv/
 __pycache__/
 *.py[cod]
 
-# setup.ps1 다운로드 임시 폴더
-.setup_download/
-
 # 개인 로컬 설정 / OS 부산물
 .claude/
 *.lnk
@@ -18,17 +15,44 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
+# ---- 사용자 사진 · Canon 파일 · 이미지 내보내기 (모두 각자의 PC 에서만 사용) ----
+*.CR2
+*.CR3
+*.CRW
+*.cr2
+*.cr3
+*.crw
+*.pf3
+*.PF3
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+*.dll
+*.icc
+*.icm
+
+# 저장소에 포함하는 이미지: 순수 수학적 Identity Hald · Track A 내장 샘플 · Studio 예제 Hald
+!template/HaldCLUT_Identity.png
+!app/assets/samples/*.jpg
+!studio/example_luts/*.tif
+
+# setup.ps1 다운로드 임시 폴더
+.setup_download/
+
 # ---- template/ -------------------------------------------------
-# 대용량 기준본 TIFF (GitHub Release v1.0-assets 에셋 -> setup.ps1 이 다운로드)
-template/*_AdobeStandard.tif
-# 단, 작은 Hald 기준본은 저장소에 포함
+# 사용자 입력: 사이드카 XMP · .acr (Canon RAW / TIFF 는 위에서 제외)
+template/*.xmp
+template/*.acr
+# 기본 동봉 기준 사진 2장(01_flowers · 02_sky_tree)과 사이드카 · 기준 Hald 는 저장소에 포함
+!template/01_flowers.CR3
+!template/01_flowers.xmp
+!template/01_flowers_AdobeStandard.xmp
+!template/02_sky_tree.CR3
+!template/02_sky_tree.xmp
+!template/02_sky_tree_AdobeStandard.xmp
 !template/HaldCLUT_AdobeStandard.tif
-# <ID>.CR3 와 바이트 동일한 사본 (setup.ps1 이 자동 복사)
-template/*_AdobeStandard.CR3
-# 새 프리셋 타깃 내보내기 (작업마다 사용자가 추가)
-template/0[1-4]_*.tif
-template/0[1-4]_*.acr
-template/HaldCLUT_Identity.tif
+# (<ID>_AdobeStandard.tif = Release 에셋, <ID>_AdobeStandard.CR3 = <ID>.CR3 사본: 둘 다 setup.ps1 이 준비, 추적 안 함)
 # pack.py 산출물
 template/*_PF3_Pack/
 
@@ -38,11 +62,23 @@ template/_work/pf3/*
 template/_work/reports/*
 template/_work/pack_src/*
 template/_work/ref_pf2/*
+template/_work/ref_pf3/*
 template/_work/studio_root/*
+template/_work/renders/*.png
 template/_work/cache/*
-# 기준 정합 캐시(aligned/*.npy 8개)는 추적
 !template/_work/cache/aligned/
-!template/_work/cache/aligned/**
+template/_work/cache/aligned/*.npy
+# 기본 동봉 기준 사진의 DPP4Lib 렌더 6장 · Adobe Standard 정합 캐시 4개는 추적
+!template/_work/renders/01_flowers_Standard.png
+!template/_work/renders/01_flowers_Neutral.png
+!template/_work/renders/01_flowers_Faithful.png
+!template/_work/renders/02_sky_tree_Standard.png
+!template/_work/renders/02_sky_tree_Neutral.png
+!template/_work/renders/02_sky_tree_Faithful.png
+!template/_work/cache/aligned/01_flowers_adobe.npy
+!template/_work/cache/aligned/01_flowers_adobe_theta.npy
+!template/_work/cache/aligned/02_sky_tree_adobe.npy
+!template/_work/cache/aligned/02_sky_tree_adobe_theta.npy
 
 # ---- camera-register/ -------------------------------------------
 camera-register/_logs/*

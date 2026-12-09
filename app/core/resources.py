@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-ENV_STUDIO_DIR = "CBPS_STUDIO_DIR"
+ENV_STUDIO_DIR = "BPS_STUDIO_DIR"
 
 
 def is_frozen() -> bool:

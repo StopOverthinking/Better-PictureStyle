@@ -23,6 +23,10 @@ REPO_ROOT = APP_DIR.parent
 EXE = APP_DIR / "dist" / f"{build_exe.EXE_NAME}.exe"
 SKIP_DIRS = {".venv", "venv", "build", "dist", "__pycache__", ".git"}
 
+# Commercial preset-pack brand names, built by concatenation so this file does not match its own scan.
+BRAND_SHORT = "R" + "NI"
+BRAND_LONG = "Really " + "Nice " + "Images"
+
 # Built by concatenation so this file does not match its own scan.
 SHOOTING_PATTERNS = tuple(a + b for a, b in (
     ("EdsSend", "Command"), ("TakePic", "ture"), ("PressShutter", "Button"),
@@ -80,8 +84,13 @@ class AuditRulesTest(unittest.TestCase):
             "PSE_Standard.pf3": "canon_style",
             "profiles/NS.ICC": "color_profile",
             "sRGB.icm": "color_profile",
-            "template/01_flowers.CR3": "raw_image",
+            "Program Files/Canon/EOS Utility/EU3/Helper.dll": "canon_dll",
+            "PSE_Standard.pf2": "canon_style",
+            "template/IMG_0001.CR3": "raw_image",
             "shots/IMG_0001.CR2": "raw_image",
+            "shots/CRW_0001.CRW": "raw_image",
+            "presets/" + BRAND_SHORT + "_Film.xmp": "brand_name",
+            "presets/" + BRAND_LONG + "/Film.txt": "brand_name",
             "SKILL.md": "track_b",
             "AGENTS.md": "track_b",
             "CLAUDE.md": "track_b",
@@ -101,23 +110,25 @@ class AuditRulesTest(unittest.TestCase):
 
     def test_clean_entries_pass(self):
         clean = [
-            "CanonBetterPictureStyle.exe", "app/assets/samples/sample_portrait.jpg",
+            "BetterPictureStyle.exe", "app/assets/samples/sample_portrait.jpg",
             "app/assets/app_icon.ico", "camera_install/__init__.py", "camera_install/eos_hook.py",
             "camera_install/rp_payload.py", "camera_install/rp_assets.py",
             "camera_install/dynamic_camera_agent.js", "PySide6/Qt6Core.dll", "python314.dll",
             "numpy/_core/_multiarray_umath.cp314-win_amd64.pyd", "frida/_frida.pyd",
             "app.core.pf3_codec", "app.core.lut_math", "string.templatelib", "PIL/Image.py",
             r"C:\Users\someone\canon-pf3-studio\studio\camera_install\eos_hook.py",
+            r"C:\Users\someone\canon-pf3-studio\app\.venv\Lib\site-packages\PySide6\Qt6Core.dll",
+            "PRINT_ARRAY.py", "ORNITHOLOGY.md",
         ]
         self.assertEqual(build_exe.audit_entries(clean), [])
 
     def test_audit_build_on_fake_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             dist, build = Path(tmp) / "dist", Path(tmp) / "build"
-            (build / "CanonBetterPictureStyle").mkdir(parents=True)
+            (build / "BetterPictureStyle").mkdir(parents=True)
             dist.mkdir()
             (dist / "readme.txt").write_text("x", encoding="utf-8")
-            toc = build / "CanonBetterPictureStyle" / "PKG-00.toc"
+            toc = build / "BetterPictureStyle" / "PKG-00.toc"
             toc.write_text("[('app\\\\assets\\\\samples\\\\sample_a.jpg', 'C:\\\\src\\\\sample_a.jpg', 'DATA')]",
                            encoding="utf-8")
             clean = build_exe.audit_build(dist, build)
@@ -141,7 +152,7 @@ class AuditRulesTest(unittest.TestCase):
         args = build_exe.pyinstaller_args()
         for flag in ("--onefile", "--windowed", "--noconfirm", "--clean"):
             self.assertIn(flag, args)
-        self.assertEqual(args[args.index("--name") + 1], "CanonBetterPictureStyle")
+        self.assertEqual(args[args.index("--name") + 1], "BetterPictureStyle")
         excluded = {args[i + 1] for i, a in enumerate(args) if a == "--exclude-module"}
         for module in ("PySide6.QtWebEngineCore", "PySide6.QtQml", "scipy", "matplotlib", "tkinter",
                        "canon_engine", "canon_style_studio", "canon_dpp_worker"):
@@ -154,6 +165,31 @@ class AuditRulesTest(unittest.TestCase):
         for src in sources:
             self.assertNotIn(Path(src).name, {"canon_engine.py", "canon_style_studio.py",
                                               "canon_dpp_worker.py", "direct_edsdk.py", "ui.py"})
+
+
+class NoBrandMentionsTest(unittest.TestCase):
+    def test_brand_patterns(self):
+        for text in (BRAND_SHORT, BRAND_SHORT + " 400", "x_" + BRAND_SHORT + "_y", BRAND_LONG,
+                     BRAND_LONG.replace(" ", "_"), BRAND_LONG.upper()):
+            with self.subTest(text=text):
+                self.assertTrue(any(p.search(text) for p in build_exe.BRAND_PATTERNS))
+        for text in ("PRINT", "ORNITHOLOGY", "Really nice colours", "Nice images"):
+            with self.subTest(text=text):
+                self.assertFalse(any(p.search(text) for p in build_exe.BRAND_PATTERNS))
+
+    def test_app_sources_and_docs(self):
+        offenders = []
+        for root, dirs, files in os.walk(APP_DIR):
+            dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+            for name in files:
+                if not name.endswith((".py", ".md", ".txt")):
+                    continue
+                path = Path(root) / name
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for lineno, line in enumerate(text.splitlines(), start=1):
+                    if any(p.search(line) for p in build_exe.BRAND_PATTERNS):
+                        offenders.append(f"{path.relative_to(APP_DIR)}:{lineno}")
+        self.assertEqual(offenders, [])
 
 
 class NoShootingCommandsTest(unittest.TestCase):

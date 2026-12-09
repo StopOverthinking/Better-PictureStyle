@@ -257,7 +257,7 @@ def ascii_work_dir() -> Path:
     candidates = [Path(tempfile.gettempdir()) / "canon_pf3_studio"]
     for env in ("ProgramData", "PUBLIC"):
         if os.environ.get(env):
-            candidates.append(Path(os.environ[env]) / "CanonPF3Studio" / "tmp")
+            candidates.append(Path(os.environ[env]) / "BetterPictureStyle" / "tmp")
     candidates.append(Path(os.environ.get("SystemDrive", "C:") + "\\") / "CanonPF3Temp")
     for candidate in candidates:
         if not _is_ascii(str(candidate)):

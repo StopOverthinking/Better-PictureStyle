@@ -8,10 +8,11 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-STUDIO_DIR = Path(r"C:\Users\trudy\Documents\Codex\2026-10-14\new-chat\work\canon-style-studio")
-DEFAULT_PF3_DIR = Path(r"D:\사진들\포트라400 픽스\Portra400_PF3_Pack")
 TOOL_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = TOOL_ROOT.parent
 LOGS_ROOT = TOOL_ROOT / "_logs"
+STUDIO_DIR = REPO_ROOT / "studio"
+DEFAULT_PF3_DIR = REPO_ROOT / "template" / "_work" / "pf3"
 
 if str(STUDIO_DIR) not in sys.path:
     sys.path.insert(0, str(STUDIO_DIR))
@@ -36,7 +37,7 @@ def _pick_pf3_file() -> Path | None:
         root = tk.Tk()
         root.withdraw()
         root.attributes("-topmost", True)
-        initial_dir = str(DEFAULT_PF3_DIR if DEFAULT_PF3_DIR.is_dir() else Path(r"D:\사진들"))
+        initial_dir = str(DEFAULT_PF3_DIR if DEFAULT_PF3_DIR.is_dir() else Path.home())
         selected = filedialog.askopenfilename(
             title="카메라에 등록할 LUT PF3 파일 선택 (434,511 bytes)",
             initialdir=initial_dir,

@@ -161,7 +161,7 @@ def _compat_summary(report) -> Optional[dict]:
 
 def build_summary(env=None, compat_report=None) -> dict:
     return {
-        "format": "CanonBetterPictureStyle.Diagnostics",
+        "format": "BetterPictureStyle.Diagnostics",
         "app_version": _app_version(),
         "platform": {"system": platform.system(), "release": platform.release(),
                      "version": platform.version(), "machine": platform.machine()},

@@ -23,6 +23,12 @@ ATOL = 1e-6
 RNG = np.random.default_rng(1234)
 
 
+def mono_violations(lut: np.ndarray) -> int:
+    """Own-channel inversions after 12-bit quantization (same rule as Track B check_pf3)."""
+    q = np.round(np.clip(lut, 0.0, 1.0) * 4095.0)
+    return sum(int((np.diff(q[..., c], axis=c) < -0.5).sum()) for c in range(3))
+
+
 def write_cube(path: Path, values_bgr: np.ndarray, title: str | None = None,
                dmin=None, dmax=None) -> Path:
     """values_bgr: [b, g, r, 3] array -> standard R-fastest .cube file."""
@@ -132,13 +138,40 @@ class AdjustmentTest(unittest.TestCase):
         self.assertAlmostEqual(float(down.max()), 0.75, places=6)
 
     def test_saturation(self):
-        gray = lm.apply_adjustments(self.L, Adjustments(saturation=-50))
-        y = self.L @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+        # Identity luma rises along every axis, so the monotone projection is a no-op here.
+        y_i = (self.I @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))
+        gray = lm.apply_adjustments(self.I, Adjustments(saturation=-50))
         for c in range(3):
-            np.testing.assert_allclose(gray[..., c], y, atol=ATOL)
-        y_i = (self.I @ lm.LUMA_709)[..., None]
+            np.testing.assert_allclose(gray[..., c], y_i, atol=ATOL)
+        y_i = y_i[..., None]
         np.testing.assert_allclose(lm.apply_adjustments(self.I, Adjustments(saturation=50)),
                                    np.clip(y_i + (self.I - y_i) * 2.0, 0, 1), atol=ATOL)
+        # Arbitrary source: luma mix, then own-channel monotone projection.
+        y = (self.L @ lm.LUMA_709)[..., None]
+        np.testing.assert_allclose(lm.apply_adjustments(self.L, Adjustments(saturation=-20)),
+                                   lm.monotone_own(np.clip(y + (self.L - y) * 0.6, 0, 1)), atol=ATOL)
+
+    def test_monotone_own(self):
+        fixed = lm.monotone_own(self.L)
+        self.assertGreater(mono_violations(self.L), 0)
+        self.assertEqual(mono_violations(fixed), 0)
+        np.testing.assert_array_equal(lm.monotone_own(fixed), fixed)        # idempotent
+        np.testing.assert_array_equal(lm.monotone_own(self.I), self.I)      # monotone input unchanged
+        self.assertEqual(fixed.dtype, np.float32)
+
+    def test_saturation_keeps_canon_tables_monotone(self):
+        # Film-like look: own-channel monotone, but G and B fall as input R rises
+        # (cross-channel terms). Plain luma mixing inverts R along the r axis.
+        r, g, b = (self.I[..., i] for i in range(3))
+        look = np.stack((0.15 + 0.7 * r, g * (1.0 - 0.9 * r), b * (1.0 - 0.9 * r)), axis=-1)
+        look = look.astype(np.float32)
+        self.assertEqual(mono_violations(look), 0)
+        y = (look @ lm.LUMA_709)[..., None]
+        self.assertGreater(mono_violations(np.clip(y + (look - y) * 0.2, 0, 1)), 0)  # unprojected mix
+        for adj in (Adjustments(saturation=-15), Adjustments(saturation=-50), Adjustments(saturation=15),
+                    Adjustments(saturation=50), Adjustments(85, 6, 12, -15), Adjustments(60, -20, 40, 35)):
+            table = pc.table_bytes_to_array(pc.array_to_table_bytes(lm.apply_adjustments(look, adj)))
+            self.assertEqual(mono_violations(table.astype(np.float32) / pc.TABLE_MAX), 0, adj)
 
     def test_output_range_and_type(self):
         for adj in (Adjustments(0, 50, 50, 50), Adjustments(100, -50, -50, -50),

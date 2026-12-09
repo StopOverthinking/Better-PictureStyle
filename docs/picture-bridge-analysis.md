@@ -55,7 +55,7 @@
 | 프리뷰 | **생성한 PF3를 DPP4Lib에 로드**해 현상 (`DppSetPictureStyleFile` + `0x20301=255`) | DPP4Lib로 **기본 스타일 enum**만 현상하고 그 위에 Python/Pillow로 LUT 합성 |
 | 카메라 실기 | 미검증 (`camera_tested: False`) | EOS R7 (`camera-register/`), EOS RP / R8 (`studio` Send to Camera) |
 | GUI | Tkinter, 4개 국어 | PySide6, 영문 UI |
-| 배포 | 소스 ZIP (+ `build_windows.bat`로 EXE 빌드 가능) | Studio standalone EXE 빌드, 저장소는 `setup.ps1` + GitHub Release 에셋 |
+| 배포 | 소스 ZIP (+ `build_windows.bat`로 EXE 빌드 가능) | Track A 단일 EXE · Track B 단독 ZIP, 저장소는 `setup.ps1` 로 환경 준비 |
 | Python | 3.10+ 64-bit | 3.12 |
 
 ---
@@ -117,7 +117,7 @@ PB `pf3_native.SIZES` 와 [`studio/canon_engine.py` `PROPERTY_ORDER` (L51–60)]
   ([`validate_canon_table`](../studio/canon_engine.py#L395), [`pf3io.table_to_array`](../template/_work/scripts/pf3io.py)).
 - 21개 페이로드 크기의 합은 **434,281 B** 이고, 실제 파일은 **434,511 B** 입니다(차이 230 B = 봉투 헤더 12 B + 속성 컨테이너·체크섬).
 - 봉투 헤더: 앞 8 B = `00 00 30 00 50 53 50 00` (`"PSP"` 는 오프셋 4..7), 오프셋 8..12 = BE 길이 = 파일 크기 − 12.
-  [`template/_work/ref_pf3/PSE_Standard.pf3`](../template/_work/ref_pf3/PSE_Standard.pf3) 로 이 규칙을 확인했습니다: 434,511 B, 선언 길이 434,499.
+  Picture Style Editor 가 저장한 Standard 베이스(`template/_work/ref_pf3/PSE_Standard.pf3`)로 이 규칙을 확인했습니다: 434,511 B, 선언 길이 434,499.
   PB의 `validate_envelope` 와 이 저장소의 `bytes[4:7] == b"PSP"` 검사는 같은 사실을 서로 다른 방식으로 확인하는 것입니다.
 
 #### (3) Style ID **[코드]**
@@ -198,7 +198,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **템플릿 파이프라인** — [`template/_work/scripts/build_pf3.py`](../template/_work/scripts/build_pf3.py) **[코드]**
 
-1. 베이스: [`ref_pf3/PSE_Standard.pf3`](../template/_work/ref_pf3/PSE_Standard.pf3) (434,511 B, PSE가 저장한 Standard 원본). 편집 속성(행렬·커브·6축 등)은 **PSE 원본 값을 그대로 유지**합니다.
+1. 베이스: `common.resolve_base_pf3()` (434,511 B — 사용자가 PSE 에서 저장한 `ref_pf3/PSE_Standard.pf3`, 없으면 설치된 `EdsCFParse.dll` 로 생성한 `ref_pf3/runtime_Standard.pf3`). 편집 속성(행렬·커브·6축 등)은 **베이스 값을 그대로 유지**합니다.
 2. `0x40001002` = 제목, `0x114` = M 피팅 베이스의 ID(기본 Standard `0x81`), `0x115` = contrast / saturation / color tone만 0으로, sharpness는 템플릿 값 유지.
 3. [`compose_tables`](../template/_work/scripts/build_pf3.py#L39): 각 테이블 `tb` 에 대해 `q12(monotone_own(q12(G(tb))))` 를 계산합니다.
    즉 **최종 LUT G를 템플릿 테이블 출력 위에 합성**하고, 채널별 단조 투영과 12-bit 양자화를 거칩니다.
@@ -245,7 +245,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 | 테이블 | `0x40001070`, `0x40001071` | 에뮬레이터 `apply_native` 로 33³를 굽고(단조 투영) 템플릿에 합성 |
 
 - 피팅: `scipy.optimize.least_squares` 로 **Lab 잔차**를 최소화합니다.
-  - 정규화 ρ ∈ {0.003, 0.01, 0.03, 0.1} 는 4장 LOO ΔE2000 으로 선택
+  - 정규화 ρ ∈ {0.003, 0.01, 0.03, 0.1} 는 기준 사진 LOO ΔE2000 으로 선택
   - 이미지당 6,000 샘플 + 9³ 격자(가중 0.3)
 - 에뮬레이터는 **PSE가 구운 `0x40001070` 테이블**(`compare_0`, `profile_2` 참조 PF3, 저장소에는 없음)에 맞춰 보정됩니다(`native_calibration.json`).
   레코드 빌더는 바이트 단위로 같게 재직렬화되는지 확인합니다.
@@ -393,7 +393,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 - 입력: 실제 Lightroom 렌더 결과
   - **Hald CLUT**: `HaldCLUT_Identity.png` → 프리셋 적용 → `.tif`. 기준본은 `HaldCLUT_AdobeStandard.tif`.
-  - **RAW / TIFF 4쌍**: 01_flowers, 02_sky_tree, 03_backlight, 04_portrait
+  - **RAW / TIFF 쌍**: 사용자가 직접 촬영한 Canon RAW 3~4장(`template/<ID>.CR3`)과 그 Adobe Standard 기준본 · 프리셋 적용본
 - 학습
   - **T** (Adobe Standard → 타깃): Hald로 학습하고, 사진 쌍으로 LOO 진단을 합니다. RAW 전용 설정(프로필·캘리브레이션)이 크게 빗나가면 `--with-photos` 를 씁니다.
   - **M** (Canon 베이스 렌더 → Adobe Standard): 사진 4쌍으로 학습한 17³ 정규화 LUT
@@ -445,8 +445,8 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 | GUI 툴킷 | Tkinter (`app.py` 715줄). 1.가져오기 / 2.색 변환 설정 / 3.파일 생성 3단 구성 | PySide6 ([`canon_style_studio.py`](../studio/canon_style_studio.py) 1,780줄). 커스텀 위젯 (ToneCurve, Scope, Snapshot) |
 | 다국어 | **한국어(기본) / English / 日本語 / 简体中文**. 재시작 없이 전환, `%APPDATA%\PictureBridge\settings.json` 에 저장, `PICTURE_BRIDGE_CONFIG_DIR` 로 재정의 | **영문 UI만** (문자열 하드코딩). 저장소 문서는 한국어 |
 | 설정·데이터 | 사용자 프로필 폴더 | **포터블**: 실행 파일 옆 `app_data/`, `exported_styles/` |
-| 배포 | **소스 ZIP** + `launch_windows.bat`. `build_windows.bat` / GitHub workflow로 `PictureBridge.exe` 빌드 가능(v1.1 배포물에는 EXE 없음) | Studio: [`build_standalone.py`](../studio/build_standalone.py) (PyInstaller, `CanonStyleStudio.exe` onedir + `canon_dpp_worker.exe` onefile), [`package_public_alpha.py`](../studio/package_public_alpha.py). 저장소: [`setup.ps1`](../setup.ps1) + GitHub Release `v1.0-assets` (TIFF 4장 SHA-256 대조, [`release_assets_sha256.json`](../release_assets_sha256.json)) |
-| Canon 자산 | 재배포하지 않음 (DLL / ICC / PF3) | Studio 공개 빌드는 재배포하지 않음. 템플릿 `ref_pf3/` 는 비공개 저장소의 로컬 작업 자산 |
+| 배포 | **소스 ZIP** + `launch_windows.bat`. `build_windows.bat` / GitHub workflow로 `PictureBridge.exe` 빌드 가능(v1.1 배포물에는 EXE 없음) | Studio: [`build_standalone.py`](../studio/build_standalone.py) (PyInstaller, `CanonStyleStudio.exe` onedir + `canon_dpp_worker.exe` onefile), [`package_public_alpha.py`](../studio/package_public_alpha.py). 저장소: [`setup.ps1`](../setup.ps1) (가상환경 · 로컬 Canon 소프트웨어 · 입력 준비 상태 점검), 사진 · 기준 TIFF 는 사용자가 직접 준비 |
+| Canon 자산 | 재배포하지 않음 (DLL / ICC / PF3) | 재배포하지 않음. 템플릿 베이스 PF3 는 사용자 PC 의 `EdsCFParse.dll` 로 생성하거나 사용자가 PSE 에서 저장 |
 | 테스트 | `unittest discover -s tests` (v0.5 28개, v0.6 40개 [Linux/Xvfb]). 네이티브 테스트는 `CLB_NATIVE_RAW` / `LUT` / `DLL` 환경변수로 선택 실행 **[문서]** | Studio: `SELF_TEST.py`, `REGRESSION_TESTS.py`, `PUBLIC_ALPHA_REGRESSION.py`, `UI_SMOKE_TEST.py`, `PF3_UI_EXPORT_TEST.py`. 템플릿: 단계마다 무결성 검사 (`all_checks_pass`, `check_pf3`, `validate_for_camera`, `pack_manifest.json`) |
 | 진단 / 보고 | 피팅·현상 오차 JSON | Studio "Create Test Report" (개인정보 비식별 ZIP), 템플릿 `reports/*.json` |
 | 원자적 저장 | 모든 출력 (`.partial` → `os.replace`) | 프로젝트 ZIP, 워커 IPC 출력. PF3는 DLL이 직접 씀 |
@@ -517,7 +517,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 `dpp_pf3_render.py` 의 구현 흐름:
 
-1. 같은 RAW를 ① 베이스 PF3(`ref_pf3/PSE_Standard.pf3`)와 ② 생성 PF3로 각각 DPP4Lib에서 현상합니다(1620×1080, 워밍업 포함).
+1. 같은 RAW를 ① 베이스 PF3(`common.resolve_base_pf3()`)와 ② 생성 PF3로 각각 DPP4Lib에서 현상합니다(1620×1080, 워밍업 포함).
 2. ③ **목표** = ①의 렌더에 G를 적용한 이미지(Python)를 만듭니다.
 3. ②와 ③을 비교해 ΔE2000 mean / p95 와 RGB MAE / p95 를 계산합니다.
 4. ②와 ① 사이의 차이가 거의 0이면 **"테이블 무시"로 판정**합니다.
@@ -527,7 +527,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 | 파일 | 구성 | 목적 | 방침 |
 |---|---|---|---|
-| F0 | `PSE_Standard.pf3` 그대로 | 대조군 | Track B 진단 채택 |
+| F0 | 베이스 PF3 그대로 | 대조군 | Track B 진단 채택 |
 | F1 | 현재 방식의 LUT PF3. **프로브 룩**(강한 상수 색조 이동, 예: 마젠타 +30 / 255)을 테이블에만 씀 | 가설 (a) | Track B 진단 채택 |
 | F2 | PB 방식: identity 테이블 + 같은 프로브를 19항 다항식 / `0x40001065` 로 피팅 | 가설 (b) | 비채택 (DPP 호환 근사) |
 | F3 | 하이브리드: F1의 테이블 + F2의 편집 속성 | 이중 적용 여부 (P3) | 비채택 (P3 비채택) |
@@ -538,7 +538,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 측정 단계:
 
-1. **DPP4Lib**: 템플릿 RAW 4장(`template/01_flowers.CR3` … `04_portrait.CR3`)을 F0–F4로 현상하고 위 지표를 계산합니다.
+1. **DPP4Lib**: 템플릿 기준 RAW(`template/<ID>.CR3`)를 F0–F4로 현상하고 위 지표를 계산합니다.
 2. **DPP4 데스크톱 앱**: 같은 RAW에 F0–F4를 적용하고, 노출 0 / As Shot WB 조건에서 16-bit sRGB TIFF로 내보내 같은 지표를 계산합니다. 1단계와의 일치 여부로 **DPP4Lib가 데스크톱 앱을 대리할 수 있는지** 확인합니다.
 3. **카메라** — *[비채택 — 제품 방침 제외] 이 단계는 촬영 비교를 전제로 하므로 수행 계획에서 제외합니다. 아래는 분석 시점의 원 제안 기록입니다.*
    검증된 흐름으로 F0–F3를 User Def. 1–3에 등록합니다.
@@ -590,7 +590,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 **배경**
 
 - Adobe 크리에이티브 프로필은 실제 3D LUT(`crs:RGBTable`)를 담고 있어서 **손실 없이 디코드**할 수 있습니다.
-- 지금 템플릿은 이런 프로필도 Lightroom에서 Hald와 TIFF 4장을 내보내야만 쓸 수 있습니다.
+- 분석 시점의 템플릿은 이런 프로필도 Lightroom에서 Hald와 사진 TIFF를 내보내야만 쓸 수 있었습니다(이후 `build_T.py --from-xmp` 로 직접 임포트 지원).
 - [`acr_table.py`](../template/_work/scripts/acr_table.py)에는 이미 RGBTable **본문** 디코더(`nominal + delta & 0xFFFF`, primaries / gamma 메타데이터)가 있으므로, **XMP base85 래퍼 계층만 없는 상태**입니다.
 
 **적용 대상 파일**
@@ -701,14 +701,14 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 > **방침 적용** ([제품 방침 §3.3 · §4.2 · 로드맵 B1](product-direction.md))
 > - **채택 (Track B, 최우선)**: 템플릿 스크립트(`common.py` · `validate_for_camera.py` · `lcp.py`)와 `SKILL.md` 의 하드코딩 경로를 저장소 상대경로 · 환경변수 · 자동 탐색으로 정리.
->   타 사용자 에이전트가 자립 실행하기 위한 필수 조건입니다. `camera-register/` · `studio/camera_install/` 은 원본 보존 원칙대로 수정하지 않습니다.
+>   타 사용자 에이전트가 자립 실행하기 위한 필수 조건입니다. `camera-register/` 는 등록 로직을 그대로 두고 실행 경로만 저장소 상대경로로 통일하며, `studio/camera_install/` 은 수정하지 않습니다.
 > - **Track A 반영**: "사용자 언어로 된 쉬운 UI" 원칙은 신규 EXE 앱의 기본 요건(쉬운 한국어 안내)으로 반영합니다.
 > - **비채택**: `studio/i18n.py` · `studio/canon_style_studio.py` · `studio/project_state.py` 의 i18n 작업(`studio/` 레거시, 편집 GUI 개선 대상 아님).
 
 **배경**
 
 - Studio UI는 영문 하드코딩이라 한국어 사용자의 진입 장벽이 됩니다.
-- 저장소 곳곳에 원래 PC의 절대경로가 남아 있습니다([`README.md` §3 "로컬 경로 확인"](../README.md), `setup.ps1` 4단계가 점검합니다).
+- 분석 시점에는 일부 스크립트와 문서가 고정 경로를 사용했습니다(B1 에서 저장소 상대경로 · 환경변수 · 자동 탐색으로 정리, [`README.md` §3 "경로 규칙"](../README.md) 참고).
   - [`template/_work/scripts/common.py`](../template/_work/scripts/common.py) `PSE_DIR = C:\Program Files\Canon\Picture Style Editor`
   - [`validate_for_camera.py`](../template/_work/scripts/validate_for_camera.py) `TOOL = <원 작업 PC 절대경로>\register_pf3_cli.py` *(B1 에서 상대경로·환경변수로 정리 완료)*
   - [`lcp.py`](../template/_work/scripts/lcp.py) `LCP_DIR`
@@ -735,7 +735,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 
 **구현 시 주의사항**
 
-- `camera-register/` 와 `studio/camera_install/` 의 경로는 **수정하지 않고** `setup.ps1` 안내로만 다룹니다(원본 보존 정책).
+- `camera-register/` 는 등록 로직을 그대로 두고 실행 경로만 저장소 상대경로로 바꿉니다. `studio/camera_install/` 은 수정하지 않습니다.
 - Canon 기술값(스타일 ID, 파일 확장자, 속성 ID)은 번역하지 않습니다(PB와 같은 방침).
 - i18n 전환이 렌더 캐시를 무효화하지 않아야 합니다.
 - 회귀 테스트(`UI_SMOKE_TEST.py`)에 언어 전환 케이스를 추가합니다.
@@ -809,7 +809,7 @@ PB CHANGELOG v0.5와 README "What changed in v0.5"의 기록을 정리하면 다
 ## 부록 A. 이 문서의 사실 확인 근거
 
 - **속성 크기 합계**: 21개 속성 크기를 더하면 434,281 B입니다. 33³ 테이블은 6 + 33³ × 6 = 215,628 B로 계산됩니다.
-- **봉투 헤더**: `template/_work/ref_pf3/PSE_Standard.pf3` 를 읽기 전용으로 확인했습니다. 크기 434,511 B, 앞 8 B = `0000300050535000`, BE 길이 434,499.
+- **봉투 헤더**: Picture Style Editor 가 저장한 Standard 베이스 PF3 를 읽기 전용으로 확인했습니다. 크기 434,511 B, 앞 8 B = `0000300050535000`, BE 길이 434,499.
 - **코드 대조**: 위 장들에 적은 줄 번호와 파라미터는 작성 시점(2026-12-09) 저장소 HEAD 기준입니다.
 - **확인하지 않은 것**
   - DPP4 / 카메라에서의 실제 동작(2.5절 가설): P0로 실험해야 합니다.

@@ -4,7 +4,7 @@ reports/data_validation_tiffs.json. Prints INFO/WARN/FAIL lines; exit code 1 if 
 Lightroom develop settings (crs:*) are read with common.parse_crs (attribute AND element form). If the TIFF's embedded
 XMP has no develop settings (Lightroom "Save Metadata to File" on an exported TIFF keeps only crs:AlreadyApplied/
 HasSettings/HasCrop), the values fall back to the
-sidecar <ID>.xmp / <ID>_AdobeStandard.xmp and "xmp_source" says so.
+sidecar <ID>.xmp / <ID>_AdobeStandard.xmp and "xmp_source" says so. <ID> = every Canon RAW in template/ (common.IMAGES).
 Targets (<ID>.tif + sidecar <ID>.xmp) must keep LensProfileEnable / Sharpness / AutoLateralCA / ColorNoiseReduction = 0
 (common.CORR_ZERO) -> WARN otherwise. Adobe references: lens state is compared with common.LENS_ON_ADOBE."""
 import common, io, json, re, hashlib, sys
@@ -12,6 +12,9 @@ import numpy as np, tifffile
 from PIL import ImageCms
 
 rep = {}; problems = []
+if not common.IMAGES:
+    problems.append("FAIL template/ 에 Canon RAW(.CR3/.CR2)가 없음 -> 아래 기준 데이터 준비 안내 참고")
+    print(common.ONBOARDING)
 files = ([("target", common.tif_target(i)) for i in common.IMAGES] + [("adobe", common.tif_adobe(i)) for i in common.IMAGES]
          + [("hald_target", common.HALD_TARGET), ("hald_adobe", common.HALD_ADOBE)])
 for kind, f in files:
@@ -64,7 +67,11 @@ for kind, f in files:
             lens = r["xmp_LensProfileEnable"]; exp = "1" if img in common.LENS_ON_ADOBE else "0"
             if lens is not None and lens != exp:
                 problems.append(f"WARN {f.name}: LensProfileEnable={lens} ({src.get('LensProfileEnable')}) 이지만 common.LENS_ON_ADOBE 는 {exp} "
-                                "-> 기준본을 다시 내보냈다면 LENS_ON_ADOBE 수정 후 prep_targets.py adobe --force && register.py adobe --force")
+                                "-> 렌즈교정 0 으로 다시 내보내거나 LENS_ON_ADOBE 수정 후 prep_targets.py adobe --force && register.py adobe --force")
+            bad = common.corr_violations(corr, {k: v for k, v in common.CORR_ZERO.items() if k != "LensProfileEnable"})
+            if bad: problems.append(f"WARN {f.name}: 기준본의 샤프닝/색수차/색노이즈가 0 이 아님 {bad} -> 0 으로 맞춰 다시 내보내기")
+            if r["xmp_CameraProfile"] not in (None, "Adobe Standard"):
+                problems.append(f"WARN {f.name}: CameraProfile={r['xmp_CameraProfile']!r} -> 기준본은 Adobe Standard 프로필로 내보내기")
 for i in common.IMAGES:
     sc = common.xmp_target(i)
     if sc.exists():

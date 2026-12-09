@@ -329,6 +329,47 @@ def _collect_crs_properties(root: ET.Element) -> tuple[dict[str, str], list[str]
     return props, sorted(set(extra_keys))
 
 
+def _foreign_table_digests(root: ET.Element) -> set[str]:
+    """Digests of crs:Table_<MD5> blobs referenced by attributes other than crs:RGBTable.
+
+    Real Lightroom/ACR sidecars store other big tables the same way, e.g. local-mask
+    settings (crs:CompressedSettings="<MD5>") next to crs:Table_<MD5>; those are never LUTs.
+    """
+    crs_prefix = f"{{{CRS_NS}}}"
+    digests: set[str] = set()
+    for el in root.iter():
+        for k, v in el.attrib.items():
+            if not k.startswith(crs_prefix):
+                continue
+            short = k[len(crs_prefix):]
+            if short == "RGBTable" or short.startswith("Table_"):
+                continue
+            value = v.strip()
+            if re.fullmatch(r"[0-9A-Fa-f]{32}", value):
+                digests.add(value.upper())
+    return digests
+
+
+def _find_unreferenced_rgb_table(table_entries: dict[str, str], foreign: set[str]) -> tuple[str | None, str | None, list[str]]:
+    """Fallback when crs:RGBTable is absent: first crs:Table_* that really decodes as an RGBTable.
+
+    Returns (encoded_payload, digest, skipped_notes)."""
+    skipped: list[str] = []
+    for key in sorted(table_entries):
+        digest = key[6:].upper()
+        if digest in foreign:
+            skipped.append(f"{key}: 다른 설정(예: 로컬 마스크)이 참조하는 데이터")
+            continue
+        try:
+            body, _ = _decompress_table_payload(table_entries[key])
+            decode_rgb_table_binary(body)
+        except ValueError as exc:
+            skipped.append(f"{key}: RGBTable 아님 ({exc})")
+            continue
+        return table_entries[key], (digest if re.fullmatch(r"[0-9A-F]{32}", digest) else None), skipped
+    return None, None, skipped
+
+
 def _extract_profile_name(root: ET.Element, props: dict[str, str], fallback: str) -> str:
     if props.get("Name"):
         return props["Name"]
@@ -370,6 +411,7 @@ def parse_xmp_creative_profile(path: str | Path) -> tuple[np.ndarray, dict]:
 
     encoded_payload = None
     digest_expected = None
+    skipped_tables: list[str] = []
     if table_ref and re.fullmatch(r"[0-9A-Fa-f]{32}", table_ref):
         digest_expected = table_ref.upper()
         for k, v in table_entries.items():
@@ -378,20 +420,21 @@ def parse_xmp_creative_profile(path: str | Path) -> tuple[np.ndarray, dict]:
                 break
         if encoded_payload is None:
             raise ValueError(
-                f"crs:RGBTable='{table_ref}' 이 참조하는 crs:Table_{table_ref} 데이터를 찾을 수 없습니다"
+                f"crs:RGBTable='{table_ref}' 이 참조하는 crs:Table_{table_ref} 데이터를 찾을 수 없습니다. "
+                "테이블 본문 없이 해시만 참조하는 프로필(예: Adobe 앱 내부 테이블을 쓰는 카메라 매칭 프로필)은 "
+                "직접 임포트할 수 없으니 표준 Lightroom Hald/TIFF 파이프라인을 사용하세요."
             )
     elif table_ref and len(table_ref) > 32:
         encoded_payload = table_ref
     elif table_entries:
-        first_k = sorted(table_entries)[0]
-        encoded_payload = table_entries[first_k]
-        if re.fullmatch(r"[0-9A-Fa-f]{32}", first_k[6:]):
-            digest_expected = first_k[6:].upper()
+        encoded_payload, digest_expected, skipped_tables = _find_unreferenced_rgb_table(
+            table_entries, _foreign_table_digests(root))
 
     if not encoded_payload:
+        note = f" (제외한 crs:Table_ 데이터 {len(skipped_tables)}건: {'; '.join(skipped_tables[:3])})" if skipped_tables else ""
         raise ValueError(
             "이 XMP 파일에는 crs:RGBTable 이 없습니다(현상 슬라이더 프리셋이거나 LUT 미포함 프로필). "
-            "슬라이더 프리셋은 근사 변환 대신 표준 Lightroom Hald/TIFF 파이프라인을 사용하세요."
+            "슬라이더 프리셋은 근사 변환 대신 표준 Lightroom Hald/TIFF 파이프라인을 사용하세요." + note
         )
 
     body, comp_meta = _decompress_table_payload(encoded_payload)
@@ -419,7 +462,7 @@ def parse_xmp_creative_profile(path: str | Path) -> tuple[np.ndarray, dict]:
     if base_profile and base_profile != "Adobe Standard":
         warnings.append(
             f"베이스 프로필 참조({base_profile!r})는 RGBTable 만으로 재현되지 않습니다. "
-            "프로필 색감까지 포함하려면 Lightroom 표준 경로(Hald + 사진 4장)를 사용하세요."
+            "프로필 색감까지 포함하려면 Lightroom 표준 경로(Hald + 사진 TIFF)를 사용하세요."
         )
     if extra_develop:
         warnings.append(
@@ -490,5 +533,8 @@ if __name__ == "__main__":
 
     if len(sys.argv) < 2:
         sys.exit("Usage: xmp_profile.py <creative_profile.xmp>")
-    g, info = load_xmp_profile_as_srgb33(sys.argv[1])
+    try:
+        g, info = load_xmp_profile_as_srgb33(sys.argv[1])
+    except (OSError, ValueError) as exc:
+        sys.exit(f"XMP 임포트 거부: {exc}")
     print(json.dumps({"shape": list(g.shape), **info}, indent=2, ensure_ascii=False))

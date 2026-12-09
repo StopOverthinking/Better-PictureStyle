@@ -2,7 +2,10 @@
 
 Pure tests always run. Live Canon DLL tests run only when env_detect finds
 the DLL (64-bit PSE direct / 32-bit EU3 via SysWOW64 PowerShell bridge).
-The reference PF3 is only ever COPIED; it is never opened for writing.
+Reference PF3: a Standard base saved from the user's own Picture Style Editor
+(BPS_REFERENCE_PF3 or template/_work/ref_pf3/PSE_Standard.pf3) when present,
+otherwise a Standard base serialised by the installed DLL into a temp folder.
+A user reference is only ever COPIED; it is never opened for writing.
 
 Run: python -m unittest app.tests.test_pf3_codec
 """
@@ -21,6 +24,22 @@ from app.core import pf3_codec as c
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REF_PF3 = REPO_ROOT / "template" / "_work" / "ref_pf3" / "PSE_Standard.pf3"
+ENV_REFERENCE_PF3 = "BPS_REFERENCE_PF3"
+
+
+def user_reference_pf3() -> Path | None:
+    """Standard base saved from the user's own Picture Style Editor, if available."""
+    raw = os.environ.get(ENV_REFERENCE_PF3, "").strip()
+    for cand in ([Path(raw).expanduser()] if raw else []) + [REF_PF3]:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def write_generated_reference(codec, path: Path) -> Path:
+    """Standard base (identity 33^3 tables) serialised by the installed Canon DLL."""
+    codec.write_all(path, c.generated_pf3_properties("Standard", "Standard"))
+    return path
 
 
 def synthetic_envelope(size: int = c.EXPECTED_PF3_SIZE) -> bytearray:
@@ -56,10 +75,15 @@ class EnvelopeTest(TempDirMixin, unittest.TestCase):
         self.assertEqual(env.declared_length, c.EXPECTED_PF3_SIZE - 12)
 
     def test_reference_copy_valid(self):
-        if not REF_PF3.is_file():
-            self.skipTest(f"reference PF3 absent: {REF_PF3}")
         copy = self.tmp / "ref_copy.pf3"
-        shutil.copyfile(REF_PF3, copy)
+        ref = user_reference_pf3()
+        if ref is not None:
+            shutil.copyfile(ref, copy)
+        else:
+            codec = direct_codec_or_none()
+            if codec is None:
+                self.skipTest("no reference PF3 and no 64-bit Canon EdsCFParse to generate one")
+            write_generated_reference(codec, copy)
         self.assertEqual(c.validate_pf3_envelope(copy).size, c.EXPECTED_PF3_SIZE)
 
     def test_truncated(self):
@@ -177,6 +201,17 @@ def canon_env():
     return _ENV
 
 
+def direct_codec_or_none() -> c.EdsCFParseCodec | None:
+    """64-bit Picture Style Editor codec when this process can load it directly."""
+    if os.name != "nt" or struct.calcsize("P") != 8:
+        return None
+    pse = canon_env().pse
+    info = pse.edscfparse if pse else None
+    if info is None or info.arch != 64:
+        return None
+    return c.EdsCFParseCodec(info.path, mode="direct")
+
+
 class LiveCodecMixin(TempDirMixin):
     """Shared live checks; subclasses provide make_codec()."""
 
@@ -190,14 +225,16 @@ class LiveCodecMixin(TempDirMixin):
         self.codec = self.make_codec()
 
     def _ref_copy(self) -> Path:
-        if not REF_PF3.is_file():
-            self.skipTest(f"reference PF3 absent: {REF_PF3}")
         copy = self.tmp / "ref_input.pf3"
-        shutil.copyfile(REF_PF3, copy)
+        ref = user_reference_pf3()
+        if ref is None:
+            return write_generated_reference(self.codec, copy)
+        shutil.copyfile(ref, copy)
         return copy
 
     def test_read_reference_and_atomic_roundtrip(self):
-        before = sha256(REF_PF3) if REF_PF3.is_file() else None
+        ref = user_reference_pf3()
+        before = sha256(ref) if ref is not None else None
         src = self._ref_copy()
         props = self.codec.read_all(src)
         c.check_properties(props)
@@ -210,7 +247,8 @@ class LiveCodecMixin(TempDirMixin):
         readback = self.codec.read_all(out)
         for prop, _size in c.PROPERTY_ORDER:
             self.assertEqual(readback[prop], props[prop], f"0x{prop:08X} mismatch")
-        self.assertEqual(sha256(REF_PF3), before, "reference PF3 was modified")
+        if ref is not None:
+            self.assertEqual(sha256(ref), before, "reference PF3 was modified")
         self.assertEqual(list(self.tmp.glob(".roundtrip.pf3.*.tmp")), [], "staged temp file left behind")
 
     def test_write_generated_identity(self):

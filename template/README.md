@@ -3,92 +3,96 @@
 Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로필(`.xmp`, `crs:RGBTable` 내장)을 **Canon 카메라에 등록 가능한 33³ LUT 픽처 스타일(PF3)** 로 옮기는 Track B 제작 템플릿 폴더다.
 공통 에이전트 규범과 명시적 비목표는 저장소 루트 [`../AGENTS.md`](../AGENTS.md) 및 [`../docs/product-direction.md`](../docs/product-direction.md) 를 따른다.
 
+템플릿에는 **기본 기준 사진 2장**(`01_flowers`, `02_sky_tree`)의 RAW · 사이드카 · DPP4Lib 렌더 · 정합 캐시와 기준 Hald 쌍(`HaldCLUT_Identity.png`, `HaldCLUT_AdobeStandard.tif`)이 들어 있어 바로 룩 제작을 시작할 수 있다. 직접 촬영한 Canon RAW 를 더하거나 기준 사진을 교체할 수도 있다(파일명 기반 자동 탐색). 기준 사진의 대용량 Adobe Standard TIFF 는 저장소 루트 `setup.ps1` 이 Release 에셋에서 복원하고, 베이스 PF3 는 사용자 PC 에 설치된 Canon `EdsCFParse.dll` 로 로컬 생성한다.
+
 ---
 
 ## 1. 폴더 구조와 명명 규칙
 
 ```
-<루트>
-├─ 01_flowers.CR3 … 04_portrait.CR3                ① 원본 RAW 4장 (새 프리셋을 여기에 적용) [보존·수정 금지]
-├─ 01_flowers.xmp … 04_portrait.xmp                ①' ①의 기본 사이드카 XMP: 렌즈교정·선명하게 하기·색수차·색노이즈 = 0 [보존·삭제 금지, 4개 0 설정 유지]
-├─ <ID>_AdobeStandard.CR3 / .tif / .xmp            ② Adobe Standard 기준본 4쌍(12개, 렌즈교정·샤프닝·색수차·색노이즈 = 0) [보존·수정 금지]
-├─ HaldCLUT_Identity.png                           ③ 순수 Identity Hald (Level 8, 512×512)  [보존·수정 금지]
-├─ HaldCLUT_AdobeStandard.tif                      ④ ③을 프리셋 없이(Adobe 기본) 내보낸 Hald 기준본 [보존·수정 금지]
-├─ (새로 넣을 것) <ID>.tif (+ .xmp)                ⑤ 새 프리셋 적용 사진 4장 (01_flowers.tif … 04_portrait.tif)
-├─ (새로 넣을 것) HaldCLUT_Identity.tif            ⑥ ③에 새 프리셋을 적용해 내보낸 Hald
+<루트 = template\>
 ├─ README.md / CLAUDE.md
+├─ HaldCLUT_Identity.png                           ③ 순수 Identity Hald (Level 8, 512×512)  [저장소 포함 · 수정 금지]
+│
+│  ── 기준 데이터 (룩과 무관하게 재사용) ──
+├─ 01_flowers.CR3 · 02_sky_tree.CR3                ① 기본 기준 사진 2장 (+ 선택: 직접 촬영해 추가한 <ID>.CR3 | <ID>.CR2)  [스크립트는 읽기만]
+├─ <ID>.xmp                                        ①' ①의 Lightroom 사이드카: 렌즈교정·선명하게 하기·색수차·색노이즈 = 0
+├─ <ID>_AdobeStandard.tif (+ .xmp)                 ② Adobe Standard 기준본 (프리셋 없음, 4개 0 설정, 16-bit Adobe RGB)
+│                                                     기준 사진은 setup.ps1 이 Release 에셋에서 내려받음 (.xmp 는 저장소 포함)
+├─ <ID>_AdobeStandard.CR3                          ②' 기준 사진 <ID>.CR3 의 바이트 동일 사본 (setup.ps1 이 생성, ② 사이드카의 짝)
+├─ HaldCLUT_AdobeStandard.tif                      ④ ③을 프리셋 없이 내보낸 Hald 기준본 (저장소 포함, Hald 경로에서 사용)
+│
+│  ── 룩마다 새로 넣는 것 (Lightroom 경로) ──
+├─ <ID>.tif (+ .acr 선택)                          ⑤ 새 프리셋 적용 사진
+├─ HaldCLUT_Identity.tif                           ⑥ ③에 새 프리셋을 적용해 내보낸 Hald
+│
 └─ _work\
-   ├─ .venv\          Python 3.12 가상환경 (uv 생성, pip 없음 → `uv pip install --python _work\.venv\Scripts\python.exe <pkg>`)
-   ├─ scripts\        파이프라인 스크립트 24개 (아래 3절)
+   ├─ .venv\          Python 3.12 가상환경 (저장소 루트 setup.ps1 이 생성)
+   ├─ requirements.txt
+   ├─ scripts\        파이프라인 스크립트 (아래 3절)
+   ├─ tests\          Track B 단위 · 계약 · 패키지 감사 테스트
    ├─ vendor\         Canon 엔진 래퍼 (canon_engine / DPP4Lib 워커 등, 수정 불필요)
-   ├─ ref_pf3\        PSE_Standard.pf3 (434,511 B, 베이스 템플릿) · standard.pf3 (434,511 B, Canon Standard 참고본)
-   ├─ renders\        원본 CR3 4장의 DPP4Lib 베이스 렌더 12장 (<ID>_{Standard,Neutral,Faithful}.png) — 프리셋 무관, 재사용
-   ├─ cache\aligned\  Adobe Standard 기준본 정합 캐시 (<ID>_adobe.npy, <ID>_adobe_theta.npy) — 프리셋 무관, 재사용
-   ├─ cache\          (그 외 G_T33.npy, lut_table33.npy, targets\ 등은 실행 시 생성)
-   ├─ pf3\  reports\  logs\  pack_src\  ref_pf2\   비어 있음 (실행 시 채워짐)
+   ├─ ref_pf3\        434,511 B 베이스 템플릿: PSE_Standard.pf3(사용자가 PSE 에서 저장한 경우) 또는 runtime_Standard.pf3(자동 생성)
+   ├─ renders\        RAW 의 DPP4Lib 베이스 렌더 <ID>_{Standard,Neutral,Faithful}.png (기준 사진 6장 포함, 추가 RAW 는 render_bases.py)
+   ├─ cache\aligned\  Adobe Standard 기준본 정합 캐시 <ID>_adobe.npy (기준 사진 4개 포함, 추가 RAW 는 prep_targets.py adobe → register.py adobe)
+   ├─ cache\          그 외 G_T33.npy, lut_table33.npy, targets\ 등 (실행 시 생성)
+   ├─ pf3\  reports\  logs\  pack_src\  ref_pf2\   실행 시 채워지는 작업 폴더
    └─ studio_root\    Canon Style Studio 포터블 루트 (빈 폴더, 지우지 말 것)
 ```
 
 | 이름 | 의미 | 출처 | `common.py` |
 |---|---|---|---|
-| `<ID>.CR3` | 원본 RAW (새 프리셋 보정용) | 카메라 | `raw(i)` |
-| `<ID>.xmp` | `<ID>.CR3` 의 **기본 사이드카**. Lightroom 기본값인 렌즈 교정(`LensProfileEnable`)·선명하게 하기(`Sharpness`)·색수차 제거(`AutoLateralCA`)·색노이즈 감소(`ColorNoiseReduction`)를 모두 `0` 으로 맞춰 둔 것. 프리셋 적용 시 Lightroom 이 이 파일을 갱신해도 되지만 4개 값은 `0` 유지 | 사용자 작성 | `xmp_base(i)` (= `xmp_target(i)`), `CORR_ZERO` |
-| `<ID>_AdobeStandard.CR3` | 원본과 동일 바이트의 RAW 사본(Adobe 기준본 짝) | 복사 | `cr3_adobe(i)` |
-| `<ID>_AdobeStandard.tif` / `.xmp` | Adobe Standard 프로필, 프리셋 없음, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 16-bit Adobe RGB TIFF | Lightroom 내보내기 | `tif_adobe(i)` / `xmp_adobe(i)` |
-| `<ID>.tif` (+`.acr` 선택) | **새 프리셋 적용본** (타깃). 사이드카는 위 `<ID>.xmp` | 새로 넣음 | `tif_target(i)` |
-| `HaldCLUT_Identity.png` | 순수 Identity Hald 입력 | 고정 | `HALD_IDENTITY` |
-| `HaldCLUT_AdobeStandard.tif` | Identity Hald → 프리셋 없음 내보내기 | 고정 | `HALD_ADOBE` |
-| `HaldCLUT_Identity.tif` | Identity Hald → **새 프리셋** 내보내기 | 새로 넣음 | `HALD_TARGET` |
+| `<ID>.CR3` / `<ID>.CR2` | Canon RAW: 기본 기준 사진(`01_flowers`, `02_sky_tree`)과 직접 추가한 RAW. 템플릿 루트의 RAW 가 모두 자동으로 `<ID>` 목록이 된다(`*_AdobeStandard.*` 제외) | 저장소 / 카메라 | `IMAGES`, `discover_images()`, `raw(i)`, `BASELINE_IDS` |
+| `<ID>.xmp` | RAW 의 Lightroom 사이드카. 렌즈 교정(`LensProfileEnable`)·선명하게 하기(`Sharpness`)·색수차 제거(`AutoLateralCA`)·색노이즈 감소(`ColorNoiseReduction`)를 모두 `0` 으로 둔다. 프리셋 적용 시 Lightroom 이 갱신해도 되지만 4개 값은 `0` 유지 | Lightroom 메타데이터 저장 | `xmp_base(i)` (= `xmp_target(i)`), `CORR_ZERO` |
+| `<ID>_AdobeStandard.tif` / `.xmp` | Adobe Standard 프로필, 프리셋 없음, 4개 0 설정, 16-bit Adobe RGB TIFF (사이드카는 TIFF 에 현상 XMP 가 없을 때만 사용) | 기준 사진: Release 에셋(`setup.ps1`) / 추가 RAW: Lightroom 내보내기 | `tif_adobe(i)` / `xmp_adobe(i)` |
+| `<ID>.tif` (+`.acr` 선택) | **새 프리셋 적용본** (타깃). 사이드카는 위 `<ID>.xmp` | Lightroom 내보내기 | `tif_target(i)` |
+| `HaldCLUT_Identity.png` | 순수 Identity Hald 입력 | 저장소 | `HALD_IDENTITY` |
+| `HaldCLUT_AdobeStandard.tif` | Identity Hald → 프리셋 없음 내보내기 | 저장소 | `HALD_ADOBE` |
+| `HaldCLUT_Identity.tif` | Identity Hald → **새 프리셋** 내보내기 | Lightroom 내보내기 (룩마다) | `HALD_TARGET` |
+| `_work\ref_pf3\PSE_Standard.pf3` | (선택) Picture Style Editor 에서 저장한 Standard 베이스 | 사용자 PSE | `USER_BASE_PF3` |
+| `_work\ref_pf3\runtime_Standard.pf3` | 위 파일이 없을 때 설치된 `EdsCFParse.dll` 로 생성하는 Standard 베이스(Identity 33³ 테이블) | 자동 생성 | `RUNTIME_BASE_PF3`, `resolve_base_pf3()` |
 
-| `<ID>` | 장면 | 방향 |
-|---|---|---|
-| `01_flowers` | 다양한 색상의 꽃차 · 다색 컬러 테스트 | 가로 |
-| `02_sky_tree` | 맑은 하늘·나무·잔디 | 세로 |
-| `03_backlight` | 한옥 누각 역광 실루엣 · 암부/명부 | 세로 |
-| `04_portrait` | 바닷가 인물 · 피부톤/바다 | 가로 |
+경로/이름 규칙은 `_work\scripts\common.py` 한 곳에 정의되어 있다. `_work\renders\<ID>_{Standard,Neutral,Faithful}.png`, `_work\cache\aligned\<ID>_adobe.npy` 도 같은 `<ID>` 를 쓴다.
 
-경로/이름 규칙은 `_work\scripts\common.py` 한 곳에 정의되어 있다. `_work\renders\<ID>_{Standard,Neutral,Faithful}.png`, `_work\cache\aligned\<ID>_adobe*.npy` 도 같은 `<ID>` 를 쓴다.
+### 기본 기준 세트
+* 기준 사진 2장: `01_flowers`(가로, 꽃 · 다양한 채도) · `02_sky_tree`(세로, 하늘 · 녹지). 두 장으로 `build_lut.py` 의 leave-one-out 검증이 동작한다.
+* 저장소 포함: `<ID>.CR3`, `<ID>.xmp`, `<ID>_AdobeStandard.xmp`, `_work\renders\<ID>_{Standard,Neutral,Faithful}.png`, `_work\cache\aligned\<ID>_adobe.npy` · `<ID>_adobe_theta.npy`, `HaldCLUT_AdobeStandard.tif`.
+* `setup.ps1` 이 복원: `<ID>_AdobeStandard.tif`(Release 에셋, 각 약 185 MiB) · `<ID>_AdobeStandard.CR3`(사본). 크기/SHA-256 은 저장소 루트 `release_assets_sha256.json` 기준. TIFF 는 정합 캐시 재생성과 `validate_tiffs.py` 에 쓰이며, 동봉된 렌더 · 정합 캐시만으로도 `build_T.py --from-xmp` → `build_lut.py` 를 진행할 수 있다.
+* 베이스 PF3 는 자동으로 준비된다(설치된 `EdsCFParse.dll` 로 `_work\ref_pf3\runtime_Standard.pf3` 생성). Picture Style Editor 에서 Standard 를 직접 저장해 쓰고 싶으면 `_work\ref_pf3\PSE_Standard.pf3` 로 두면 그 파일이 우선 사용된다.
 
-### 새 보정본 내보내기 규칙 (Lightroom Classic / ACR)
-* 사진: `<ID>.CR3` 를 기본 사이드카 `<ID>.xmp` 가 읽힌 상태(렌즈교정·샤프닝·색수차·색노이즈 = 0)로 불러와 **새 프리셋**을 적용 → TIFF, **16-bit, Adobe RGB (1998), 무압축, 크롭/회전 없음, 원본 해상도**, 파일명 그대로 `<ID>.tif` (예: `01_flowers.tif`).
+### 기준 사진 추가 · 교체 (선택)
+* 템플릿 루트에 Canon RAW 를 넣으면 자동으로 `<ID>` 목록에 합류한다. 기준 사진을 교체하려면 기준 사진의 RAW 를 빼고 원하는 RAW 를 둔다(최소 2장 권장: leave-one-out 검증, 1장이면 중간 λ 를 쓰고 리포트에 표시).
+* 다양한 색 · 하늘/녹지 · 명암 대비가 고루 담기도록 고른다. 가로 · 세로 모두 가능하다(렌더 크기는 `common.render_size` 가 자동 결정).
+* 파일명은 ASCII 를 권장한다(예: `IMG_0123.CR3` → `<ID>` = `IMG_0123`).
+1. Lightroom Classic / ACR 에서 새 RAW 를 **Adobe Standard** 프로필, 프리셋 없음, 렌즈교정 · 선명하게 하기 · 색수차 제거 · 색상 노이즈 감소 = 0 으로 두고, **16-bit · Adobe RGB (1998) · 무압축 · 원본 해상도 · 크롭/회전 없음** TIFF 로 내보내 `<ID>_AdobeStandard.tif` 로 저장한다. 같은 설정을 RAW 사이드카 `<ID>.xmp` 에도 저장해 둔다(메타데이터를 파일에 저장).
+2. `_work\scripts` 에서 `render_bases.py` → `prep_targets.py adobe` → `register.py adobe` 를 실행한다(이미 있는 렌더 · 캐시는 건너뜀). 결과(`renders\`, `cache\aligned\`)는 룩과 무관하게 재사용된다.
+3. 기준 Hald(`HaldCLUT_AdobeStandard.tif`)는 `HaldCLUT_Identity.png` 를 같은 내보내기 조건 · 프리셋 없음으로 내보낸 것이다. Lightroom 의 "프리셋 없음" 렌더도 Identity 가 아니므로 이 기준 Hald 가 필요하다. 다른 Lightroom/ACR 버전으로 바꿔 쓸 때만 같은 방법으로 다시 내보낸다.
+
+### 새 보정본 내보내기 규칙 (Lightroom Classic / ACR, 룩마다)
+* 사진: `<ID>` RAW 를 사이드카 `<ID>.xmp` 가 읽힌 상태(렌즈교정·샤프닝·색수차·색노이즈 = 0)로 불러와 **새 프리셋**을 적용 → TIFF, **16-bit, Adobe RGB (1998), 무압축, 크롭/회전 없음, 원본 해상도**, 파일명 그대로 `<ID>.tif`.
   * **0 설정 유지 (필수)**: `LensProfileEnable=0`(렌즈 프로파일 교정 끔), `Sharpness=0`(선명하게 하기 0), `AutoLateralCA=0`(색수차 제거 끔), `ColorNoiseReduction=0`(색상 노이즈 감소 0) 상태로 내보낸다.
   * **프리셋이 이 값들을 켜는 경우**(렌즈 교정 ON, 샤프닝 40, 색수차 제거, 색노이즈 25 등을 포함한 프리셋): 프리셋 적용 **후** 현상 > 세부/광학 패널에서 4개 항목을 다시 `0`/끔으로 되돌린 뒤 내보낸다. (`validate_tiffs.py` 가 TIFF 내장 XMP와 사이드카를 검사해 `WARN` 으로 알려 준다.)
-  * **프로필(CameraProfile) 확인**: 기본 `<ID>.xmp` 의 프로필은 `Camera Portrait`(01) / `Camera Standard`(02·03·04) 로 저장되어 있다. 프리셋이 프로필을 지정하면 그 프로필을 그대로 쓰고, 지정하지 않으면 **`Adobe Standard`** 로 맞춘 뒤 내보낸다(기준본이 Adobe Standard 이므로). 프로필 차이는 Hald 에 담기지 않으므로 Adobe Standard 가 아닌 프로필을 쓰면 `build_T.py --with-photos` 를 권장한다(`validate_tiffs.py` 가 `INFO` 로 표시).
-  * Lightroom 이 `<ID>.xmp` 를 프리셋 설정으로 다시 저장하는 것은 정상이다. 다만 4개 0 설정은 유지하고, 파일을 지우거나 이름을 바꾸지 않는다. 다음 프리셋 작업 전에는 프리셋을 해제(초기화)하되 4개 0 설정과 크롭 없음은 그대로 둔다.
+  * **프로필(CameraProfile) 확인**: 프리셋이 프로필을 지정하면 그 프로필을 그대로 쓰고, 지정하지 않으면 **`Adobe Standard`** 로 맞춘 뒤 내보낸다(기준본이 Adobe Standard 이므로). 프로필 차이는 Hald 에 담기지 않으므로 Adobe Standard 가 아닌 프로필을 쓰면 `build_T.py --with-photos` 를 권장한다(`validate_tiffs.py` 가 `INFO` 로 표시).
+  * Lightroom 이 `<ID>.xmp` 를 프리셋 설정으로 다시 저장하는 것은 정상이다. 다만 4개 0 설정은 유지한다. 다음 프리셋 작업 전에는 프리셋을 해제(초기화)하되 4개 0 설정과 크롭 없음은 그대로 둔다.
 * Hald: `HaldCLUT_Identity.png` 를 가져와 **같은 프리셋**을 적용 → 같은 TIFF 설정으로 내보내기 → 파일명 그대로 `HaldCLUT_Identity.tif` 로 루트에 둔다. (`HaldCLUT_AdobeStandard.tif` 를 덮어쓰지 말 것!) 프리셋이 샤프닝·노이즈 감소를 켜면 Hald 에서도 0 으로 되돌린다(Hald 에 샤프닝이 걸리면 LUT 가 깨진다).
 * Hald 는 전역 색/톤만 담는다. 프로필·캘리브레이션·렌즈·마스크·그레인 같은 RAW 전용 설정은 사진 쌍으로 보완한다(`build_T.py --with-photos`).
 
-### Adobe Standard 기준본의 렌즈/디테일 상태 (2026-12-08 23:21–23:22 재내보내기, 통일 완료)
-| 기준본 | LensProfileEnable | Sharpness | AutoLateralCA | ColorNoiseReduction | CameraProfile |
-|---|---|---|---|---|---|
-| `01_flowers_AdobeStandard` | 0 | 0 | 0 | 0 | Adobe Standard |
-| `02_sky_tree_AdobeStandard` | 0 | 0 | 0 | 0 | Adobe Standard |
-| `03_backlight_AdobeStandard` | 0 | 0 | 0 | 0 | Adobe Standard |
-| `04_portrait_AdobeStandard` | 0 | 0 | 0 | 0 | Adobe Standard |
-
-* 4장 모두 렌즈교정·선명하게 하기·색수차·색노이즈 = **0** 으로 다시 내보냈다(16-bit, Adobe RGB (1998), 무압축, 크롭/회전 없음, 6960×4640 / 세로 4640×6960). TIFF 내장 XMP 와 사이드카 `.xmp` 가 같은 값을 가진다(스크립트는 내장 XMP 를 먼저, 없으면 사이드카를 읽는다 — `common.crs_settings`).
-* 따라서 `common.LENS_ON_ADOBE = set()` 이다(`check_env.py`/`validate_tiffs.py` 가 매번 메타데이터와 대조).
-  * `build_lut.py` 의 M(Canon → AdobeStd) 은 4장 모두 전체 프레임으로 학습한다(`valid_M`).
-  * `build_T.py` 사진 쌍(AdobeStd → 타깃)도 타깃을 0 설정으로 내보내면 **렌즈 불일치 마스킹이 필요 없고 전체 프레임**을 쓴다(`valid_T`). 타깃을 렌즈교정 ON 으로 내보낸 장만 `r < 0.62` 로 자동 마스킹된다. 샤프닝·색수차·색노이즈 차이는 축소(box)·1px 블러·엣지 마스크로 억제되며 `reports\T_build.json` 의 `photo_settings` 에 기록된다.
-* `cache\aligned\<ID>_adobe*.npy` 8개는 재내보내기한 기준본으로 `prep_targets.py adobe --force` → `register.py adobe --force` 재생성했다(중간 산출물 `cache\targets\*_adobe_linAdobe.npy` 와 `reports\registration.json` 은 정리함). 정합 결과(DPP Standard 렌더 기준, 정합 후 잔여 이동 중앙값/p90 px):
-
-  | `<ID>` | 잔여 이동 (이전 → 현재) | 고역 NCC (이전 → 현재) | 비고 |
-  |---|---|---|---|
-  | `01_flowers` | 0.125/0.314 → **0.110/0.274** | 0.985 → 0.982 | 렌즈 OFF 로 주변부 밝기 프로필이 03/04 와 같은 경향이 됨 |
-  | `02_sky_tree` | 0.061/0.151 → 0.064/0.152 | 0.941 → **0.951** | 〃 |
-  | `03_backlight` | 0.097/0.589 → 0.101/**0.494** | 0.965 → 0.965 | 색노이즈 25 → 0 만 변경 |
-  | `04_portrait` | 0.091/0.236 → 동일 | 0.971 → 동일 | 픽셀 동일(이미 0/0/0/0) |
-* 기준본을 나중에 다른 설정으로 **다시 내보내면**(①② 보존 규칙 예외로 사용자가 결정한 경우만): 렌즈교정 ON 인 `<ID>` 를 `common.LENS_ON_ADOBE` 에 넣고 `prep_targets.py adobe --force` → `register.py adobe --force` 로 정합 캐시를 재생성한다. 고치지 않으면 `check_env.py`/`validate_tiffs.py` 가 `WARN` 을 낸다.
+### Adobe Standard 기준본의 렌즈/디테일 상태
+* 기준본은 렌즈교정·선명하게 하기·색수차·색노이즈 = **0** 으로 내보내는 것이 기본이다. 스크립트는 TIFF 내장 XMP 를 먼저, 없으면 사이드카 `.xmp` 를 읽는다(`common.crs_settings`).
+* 이 기본값에 맞춰 `common.LENS_ON_ADOBE = set()` 이다(`check_env.py`/`validate_tiffs.py` 가 매번 메타데이터와 대조).
+  * `build_lut.py` 의 M(Canon → AdobeStd) 은 모든 기준 사진을 전체 프레임으로 학습한다(`valid_M`).
+  * `build_T.py` 사진 쌍(AdobeStd → 타깃)도 타깃을 0 설정으로 내보내면 **렌즈 불일치 마스킹 없이 전체 프레임**을 쓴다(`valid_T`). 타깃을 렌즈교정 ON 으로 내보낸 장만 `r < 0.62` 로 자동 마스킹된다. 샤프닝·색수차·색노이즈 차이는 축소(box)·1px 블러·엣지 마스크로 억제되며 `reports\T_build.json` 의 `photo_settings` 에 기록된다.
+* 기준본을 렌즈교정 ON 으로 내보낸 경우: 해당 `<ID>` 를 `common.LENS_ON_ADOBE` 에 넣고 `prep_targets.py adobe --force` → `register.py adobe --force` 로 정합 캐시를 다시 만든다. 그대로 두면 `check_env.py`/`validate_tiffs.py` 가 `WARN` 을 낸다.
 
 ---
 
 ## 2. 절대 규칙
-1. ①②③④ 파일은 1바이트도 수정·삭제·이름변경하지 않는다. ①' `<ID>.xmp` 는 스크립트가 절대 쓰지 않으며, 사용자는 삭제·이름변경하지 않고 4개 0 설정(`LensProfileEnable`/`Sharpness`/`AutoLateralCA`/`ColorNoiseReduction`)을 유지한다(프리셋 적용으로 Lightroom 이 갱신하는 것은 허용).
+1. RAW(①, 기준 사진 · 추가 RAW)와 ②' 사본은 스크립트가 읽기만 한다. ①' `<ID>.xmp` 와 ②④ 기준본도 스크립트가 쓰지 않으며, 사용자는 4개 0 설정(`LensProfileEnable`/`Sharpness`/`AutoLateralCA`/`ColorNoiseReduction`)을 유지한다(프리셋 적용으로 Lightroom 이 사이드카를 갱신하는 것은 허용). ③ `HaldCLUT_Identity.png` 는 수정하지 않는다.
 2. 스크립트는 `_work` 안에만 쓴다. 예외: `pack.py` → 루트에 `<STYLE>_PF3_Pack\` 생성.
 3. 카메라 등록 도구 폴더 `../camera-register/` 의 파일은 **읽기/실행만** 한다(수정 금지).
 4. 항상 venv 파이썬을 쓴다: `_work\.venv\Scripts\python.exe` (작업 디렉터리 `_work\scripts`).
 5. DPP4Lib 는 PF3 의 0x40001070/71 테이블을 무시한다 → DPP 렌더로 결과 PF3 를 미리보기할 수 없다. 최종 확인은 카메라에서.
-6. **출처 표기 금지**: 픽스 이름(PF3 스타일명·파일명·팩 폴더명)과 모든 생성 문서·리포트·매니페스트·안내 문구에 특정 상용 프리셋 팩 출처 언급(`RNI` 등)을 일절 넣지 않는다.
+6. **출처 표기 금지**: 픽스 이름(PF3 스타일명·파일명·팩 폴더명)과 모든 생성 문서·리포트·매니페스트·안내 문구에는 사용자가 정한 스타일 이름만 쓰고, 특정 상용 프리셋 팩의 이름이나 출처는 넣지 않는다.
 7. **명시적 비목표 준수**: 사진 촬영 기능 · 풀 GUI 편집기 · `.cube`/XMP 내보내기 · 타 브랜드 출력 · 하이브리드 PF3 를 추가하지 않는다.
 
 ---
@@ -101,24 +105,26 @@ Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로�
 
 | 단계 | 명령 | 역할 / 산출물 | 무게 |
 |---|---|---|---|
-| 0 | `py check_env.py` | venv·패키지·Canon DLL·베이스 PF3·입력 파일·캐시 자가 점검, 기본 `<ID>.xmp` 4개 0 설정·기준본 렌즈 상태 vs `LENS_ON_ADOBE` 대조 (읽기 전용) | 가벼움 |
-| (0b) | `py render_bases.py <ID> Standard,Neutral,Faithful` | `renders\` 가 없을 때만. DPP4Lib 베이스 렌더 (이미 12장 있음) | 무거움 |
+| 0 | `py check_env.py` | venv·패키지·Canon DLL·베이스 PF3(사용자 베이스 또는 런타임 생성 확인)·입력 파일·캐시 자가 점검, `<ID>.xmp` 4개 0 설정·기준본 렌즈 상태 vs `LENS_ON_ADOBE` 대조 (읽기 전용). 아직 없는 사용자 입력은 `TODO` 로 안내 | 가벼움 |
+| B1 | `py render_bases.py` | (RAW 추가 · 교체 시 1회) 렌더가 없는 모든 RAW 를 DPP4Lib 로 Standard/Neutral/Faithful 렌더 → `renders\`. `--all [--force]`, `<ID> [Styles]` 로 개별 지정 가능 | 무거움 |
+| B2 | `py prep_targets.py adobe` | (RAW 추가 · 교체 시 1회) `<ID>_AdobeStandard.tif` → 선형 AdobeRGB, 렌더 크기로 축소 → `cache\targets\` | 보통 |
+| B3 | `py register.py adobe` | (RAW 추가 · 교체 시 1회) 기준본을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_adobe.npy` | 보통 |
 | 1 | `py validate_tiffs.py` | 새 `<ID>.tif`·Adobe 기준본·Hald 쌍 규격 검사 + 타깃 TIFF/사이드카의 렌즈교정·샤프닝·색수차·색노이즈 = 0 검사(`WARN`), 프로필 `INFO` → `reports\data_validation_tiffs.json` *(XMP 직접 임포트 시 생략 가능)* | 보통 |
-| 2 | `py prep_targets.py` | 타깃 TIFF → 선형 AdobeRGB, 렌더 크기로 축소 → `cache\targets\` *(XMP 단독 시 생략 가능)* | 보통 |
+| 2 | `py prep_targets.py` | 타깃 TIFF → 선형 AdobeRGB, 렌더 크기로 축소 → `cache\targets\` (기준본 캐시가 없으면 함께 처리) *(XMP 단독 시 생략 가능)* | 보통 |
 | 3 | `py register.py` | 타깃을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_target.npy`, `reports\registration.json` *(XMP 단독 시 생략 가능)* | 보통 |
-| 4 | `py build_T.py [--with-photos[=0.2]]` | T: Adobe Standard → 타깃 룩 33³ (Hald 기반, 사진 LOO 진단) → `cache\G_T33.npy`, `reports\T_build.json` | 무거움 |
+| 4 | `py build_T.py [--with-photos[=0.2]]` | T: Adobe Standard → 타깃 룩 33³ (Hald 쌍 기반, 사진 LOO 진단) → `cache\G_T33.npy`, `reports\T_build.json` | 무거움 |
 | 4 (대안) | `py build_T.py --from-xmp=<PROFILE.xmp>` | `crs:RGBTable` 이 내장된 Adobe 크리에이티브 프로필 `.xmp` 를 직접 디코드해 **T** (`cache\G_T33.npy`) 생성 (Hald 내보내기 불필요; 정합 사진이 있으면 LOO 진단 자동 수행) | 가벼움 |
-| 5 | `py build_lut.py [--base Standard]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
-| 6 | `py build_pf3.py --name=MyFilm_v1` | `PSE_Standard.pf3` 베이스에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B) | 보통 |
-| 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과 필요 — 아래 주의 참고 | 무거움 |
+| 5 | `py build_lut.py [--base Standard]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
+| 6 | `py build_pf3.py --name=MyFilm_v1 [--sharpness=2:2:3]` | 베이스 템플릿(`common.resolve_base_pf3()`)에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B). 베이스에 샤프니스가 없으면(런타임 베이스) `--sharpness=강도:세밀도:임계값` 적용(기본 `2:2:3`) | 보통 |
+| 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과와 기준 사진 2장 이상 필요 — 아래 주의 참고 | 무거움 |
 | 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png` | 보통 |
-| 8 | `py check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3` | PF3 규격 + Canon DLL 판독 + 단조성 검사 | 가벼움 |
+| 8 | `py check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3` | PF3 규격 + Canon DLL 판독 + 단조성 검사 (인자 없이 실행하면 베이스 템플릿 검사) | 가벼움 |
 | 9 | `py validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3` | 카메라 등록 사전 규격 검증 (저장소 `camera-register/` AST 검증 또는 단독 배포 내장 규격) | 가벼움 |
 | 10 | `py pack.py --name=MyFilm_v1` | 루트 `MyFilm_v1_PF3_Pack\` 로 복사 + SHA256/DLL 재검증 → `reports\pack_manifest.json` | 가벼움 |
 
-보조 모듈(직접 실행 안 함): `common.py`(경로·자동탐색·명명, `crs:*` XMP 읽기 헬퍼), `data.py`(정합 데이터 로드), `color.py`, `lutfit.py`, `model.py`, `pf3io.py`, `dpp.py`, `acr_table.py`(.acr RGBTable 디코더), `xmp_profile.py`(Adobe 크리에이티브 프로필 XMP `crs:RGBTable` 임포터), `native_model.py`, `lcp.py`(렌즈 비네팅 모델, 고급/선택), `pf3_dump.py`(PF3 덤프), `native_calib.py`(Native 전용 1회 보정).
+보조 모듈(직접 실행 안 함): `common.py`(경로·자동탐색·명명, RAW 탐색, 베이스 PF3 결정, `crs:*` XMP 읽기 헬퍼), `data.py`(정합 데이터 로드), `color.py`, `lutfit.py`, `model.py`, `pf3io.py`, `dpp.py`, `acr_table.py`(.acr RGBTable 디코더), `xmp_profile.py`(Adobe 크리에이티브 프로필 XMP `crs:RGBTable` 임포터), `native_model.py`, `lcp.py`(렌즈 비네팅 모델, 고급/선택), `pf3_dump.py`(PF3 덤프), `native_calib.py`(Native 전용 1회 보정). 배포 도구: `build_track_b_release.py`(Track B 단독 ZIP 빌드 · 감사).
 
-**Native PF3 주의**: `native_calib.py` 는 `ref_pf3\compare_0.pf3`, `ref_pf3\profile_2.pf3` 가 필요한데 템플릿 기본 구성에서 제외되어 있다. `--native` 가 필요할 때만 별도 보관된 두 기준 파일을 `template\_work\ref_pf3\` 에 복사해 온다. Native PF3 는 크기가 434,511 B 가 아니므로 등록 도구가 아니라 EOS Utility 3 에서 직접 등록한다.
+**Native PF3 주의**: `native_calib.py` 는 Picture Style Editor 에서 편집 속성을 넣어 저장한 비교용 PF3 `ref_pf3\compare_0.pf3`, `ref_pf3\profile_2.pf3` 가 필요하다. `--native` 를 쓸 때만 직접 만들어 `template\_work\ref_pf3\` 에 둔다. Native PF3 는 크기가 434,511 B 가 아니므로 등록 도구가 아니라 EOS Utility 3 에서 직접 등록한다.
 
 ---
 
@@ -128,9 +134,9 @@ Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로�
 |---|---|
 | 파일 크기 | **정확히 434,511 bytes** (`common.PF3_LUT_SIZE`) |
 | 헤더 | `bytes[4:7] == b"PSP"` |
-| 베이스 템플릿 | `_work\ref_pf3\PSE_Standard.pf3` (title `PSE Standard Template`, base id 0x114 = `0x81` Standard) |
+| 베이스 템플릿 | `common.resolve_base_pf3()`: `_work\ref_pf3\PSE_Standard.pf3`(사용자 저장본) 우선, 없으면 `_work\ref_pf3\runtime_Standard.pf3`(설치된 `EdsCFParse.dll` 로 생성 · 매번 재검증). base id 0x114 = `0x81` Standard |
 | LUT 테이블 | `0x40001070`, `0x40001071` — 12-bit, 3채널, 33³ (헤더 `<HHH>` = `(12, 3, 33)`), 채널별 단조 |
-| 기본 파라미터 0x115 | contrast / saturation / color tone = 0 (샤프니스는 템플릿 값 유지) |
+| 기본 파라미터 0x115 | contrast / saturation / color tone = 0, 샤프니스는 베이스 값 유지(베이스에 없으면 `--sharpness`, 기본 `2:2:3`) |
 | 스타일 이름 | ASCII, 31자 이하 |
 | 판독 검증 | 사용자 PC 에 설치된 Canon Picture Style Editor 의 `EdsCFParse.dll` 로 열려야 함 (`check_pf3.py`, `CANON_PSE_DIR` 로 경로 지정 가능) |
 
@@ -147,7 +153,7 @@ cd /d template\_work\scripts
 `validate_for_camera.py` 는 `CANON_REGISTER_CLI` 환경변수 또는 저장소 상대경로 `../camera-register/_scripts/register_pf3_cli.py` 의 `_validate_pf3_before_arm` 과 `EXPECTED_LUT_PF3_SIZE` 를 AST 로 꺼내 실행하며(`frida` 미임포트), Track B 단독 배포 패키지에서는 동일한 내장 규격으로 검증한다. `[검증 통과]` + exit 0 이어야 한다.
 
 ### 5-2. 등록 절차 (EOS R7 등 검증 기종)
-- **기본 권장 경로**: 완성된 `434,511` B `.pf3` 파일을 Track A 일반 사용자용 단일 EXE 앱(`CanonBetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 진행한다.
+- **기본 권장 경로**: 완성된 `434,511` B `.pf3` 파일을 Track A 일반 사용자용 단일 EXE 앱(`BetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 진행한다.
 - **보조 경로 (`../camera-register/` 직접 사용)**:
   1. 카메라 USB 연결·전원 ON (카메라 픽처 스타일은 Standard 권장).
   2. EOS Utility 3 실행 → 카메라 설정 → 픽처 스타일(사용자 정의 등록) 창을 열어 둔다.
@@ -165,15 +171,18 @@ cd /d template\_work\scripts
 ```text
 저장소 루트의 AGENTS.md 와 template/README.md 를 먼저 읽고 규칙을 지켜라.
 목표: Lightroom 프리셋 "<프리셋 이름>" 을 Canon 33³ LUT PF3 로 만든다. 스타일 이름 = <MyFilm_v1>.
-입력: template/ 루트에 01_flowers.tif / 02_sky_tree.tif / 03_backlight.tif / 04_portrait.tif (새 프리셋, 16-bit AdobeRGB, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 프로필 = 프리셋 지정 또는 Adobe Standard)와 HaldCLUT_Identity.tif 를 넣어 두었다.
+입력: template/ 루트에 기준 사진(01_flowers, 02_sky_tree 및 추가한 <ID>.CR3)과 기준본(<ID>_AdobeStandard.tif, HaldCLUT_AdobeStandard.tif)이 있고,
+      새 프리셋으로 내보낸 <ID>.tif (16-bit AdobeRGB, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 프로필 = 프리셋 지정 또는 Adobe Standard)와
+      HaldCLUT_Identity.tif 를 넣어 두었다.
 순서:
- 1) template/_work/scripts 에서 ..\.venv\Scripts\python.exe check_env.py → validate_tiffs.py 를 돌리고 FAIL/WARN 을 보고하라.
+ 1) template/_work/scripts 에서 ..\.venv\Scripts\python.exe check_env.py 를 돌리고, 기준 데이터(renders/, cache/aligned/)가 없으면
+    render_bases.py → prep_targets.py adobe → register.py adobe 로 먼저 준비하라. 이어서 validate_tiffs.py 의 FAIL/WARN 을 보고하라.
  2) prep_targets.py → register.py → build_T.py (photo LOO 에서 Hald-T 가 크게 빗나가면 --with-photos 로 재실행)
     → build_lut.py → build_pf3.py --name=<MyFilm_v1> → preview_grid.py 순으로 실행하고, 단계별 ΔE2000 요약을 보고하라.
  3) check_pf3.py 와 validate_for_camera.py 로 pf3\<MyFilm_v1>_LUT.pf3 가 434,511 B / PSP / 0x40001070·71 (12,3,33) 규격인지 확인하라.
  4) pack.py --name=<MyFilm_v1> 로 패키지를 만들고, 등록 절차(template/README.md 5절)를 안내하라.
-제약: template/ 의 <ID>.CR3, <ID>.xmp, <ID>_AdobeStandard.*, HaldCLUT_Identity.png, HaldCLUT_AdobeStandard.tif 는 절대 수정 금지. camera-register/ 는 읽기/실행만.
-      무거운 단계(build_T/build_lut/render_bases)는 백그라운드로 실행하고 로그는 template/_work/logs 에 남겨라.
+제약: template/ 의 RAW · <ID>.xmp · <ID>_AdobeStandard.* · HaldCLUT_*.png/.tif 는 수정하지 말 것. camera-register/ 는 읽기/실행만.
+      무거운 단계(render_bases/build_T/build_lut)는 백그라운드로 실행하고 로그는 template/_work/logs 에 남겨라.
 ```
 
 짧은 변형 예시:

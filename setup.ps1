@@ -1,14 +1,15 @@
 ﻿<#
 .SYNOPSIS
-    canon-pf3-studio 새 PC 초기 복원 스크립트 (Windows PowerShell 5.1 / PowerShell 7 호환)
+    canon-pf3-studio 새 PC 초기 설정 스크립트 (Windows PowerShell 5.1 / PowerShell 7 호환)
 
 .DESCRIPTION
-    1) template\<ID>.CR3 -> template\<ID>_AdobeStandard.CR3 복사 + SHA-256 검증
-    2) GitHub Release 에셋(*_AdobeStandard.tif 4장) 다운로드 + SHA-256 검증 (gh CLI 사용)
+    1) 기본 동봉 기준 사진: template\<ID>.CR3 -> template\<ID>_AdobeStandard.CR3 복사 + SHA-256 검증
+    2) GitHub Release 에셋(기준 사진의 <ID>_AdobeStandard.tif) 다운로드 + SHA-256 검증 (gh CLI 사용)
     3) template\_work\.venv, studio\.venv 가상환경 생성 + requirements 설치 (uv 우선, 없으면 venv + pip)
-    4) 스크립트/배치 파일에 남아 있는 로컬 기본 경로를 점검해 새 PC 에서 확인할 지점을 요약
+    4) 로컬 Canon 소프트웨어(Picture Style Editor · DPP4 · EOS Utility) 설치 위치와 EdsCFParse.dll 확인
+    5) template\ 의 입력(기준 사진 · 추가 RAW · Adobe Standard 기준본 · 기준 Hald) 준비 상태 요약
 
-    기준 해시는 저장소 루트의 release_assets_sha256.json 을 따른다.
+    1) 2) 의 기준 크기/해시는 저장소 루트의 release_assets_sha256.json 을 따른다.
     저장소의 추적 파일은 수정하지 않는다.
 
 .PARAMETER Repo
@@ -23,6 +24,9 @@
 .PARAMETER SkipVenv
     가상환경 생성/패키지 설치를 건너뛴다.
 
+.PARAMETER TrackBOnly
+    Track B(template\_work\.venv)만 준비하고 studio\.venv 는 건너뛴다.
+
 .PARAMETER Force
     해시가 일치하는 기존 파일도 다시 복사/다운로드하고, 기존 가상환경을 지우고 다시 만든다.
 
@@ -30,7 +34,7 @@
     powershell -ExecutionPolicy Bypass -File .\setup.ps1
 
 .EXAMPLE
-    powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipVenv
+    powershell -ExecutionPolicy Bypass -File .\setup.ps1 -TrackBOnly -SkipAssets
 #>
 [CmdletBinding()]
 param(
@@ -57,6 +61,7 @@ function Write-Step([string]$Text) { Write-Host ''; Write-Host "=== $Text ===" -
 function Write-Ok([string]$Text) { Write-Host "  [OK]   $Text" -ForegroundColor Green }
 function Write-Skip([string]$Text) { Write-Host "  [SKIP] $Text" -ForegroundColor DarkGray }
 function Write-Info([string]$Text) { Write-Host "  [INFO] $Text" }
+function Write-Todo([string]$Text) { Write-Host "  [TODO] $Text" -ForegroundColor Yellow }
 function Add-Warn([string]$Text) {
     [void]$script:Warnings.Add($Text)
     Write-Host "  [WARN] $Text" -ForegroundColor Yellow
@@ -95,54 +100,72 @@ function Invoke-Native([string]$Exe, [string[]]$Arguments) {
 }
 
 # ------------------------------------------------------------------ manifest
-if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
-    throw "release_assets_sha256.json 을 찾을 수 없습니다: $ManifestPath"
+$Manifest = $null
+if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) {
+    $Manifest = [System.IO.File]::ReadAllText($ManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    if (-not $Repo) { $Repo = [string]$Manifest.repo }
+    if (-not $Tag) { $Tag = [string]$Manifest.release_tag }
 }
-$Manifest = [System.IO.File]::ReadAllText($ManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-if (-not $Repo) { $Repo = [string]$Manifest.repo }
-if (-not $Tag) { $Tag = [string]$Manifest.release_tag }
 
 Write-Host "canon-pf3-studio setup" -ForegroundColor Cyan
 Write-Host "  저장소 루트 : $Root"
-Write-Host "  Release     : $Repo @ $Tag"
+if ($Manifest) { Write-Host "  Release     : $Repo @ $Tag" }
 Write-Host "  PowerShell  : $($PSVersionTable.PSVersion)"
 
+# 기준 사진 <ID> 의 원본 RAW 경로 (release 에셋 이름 <ID>_AdobeStandard.tif 기준)
+function Get-BaselineRawPath([string]$AssetName) {
+    $id = $AssetName -replace '_AdobeStandard\.tif$', ''
+    return (Get-RepoPath "template/$id.CR3")
+}
+
 # ------------------------------------------------------------------ 1. CR3 copies
-Write-Step '1/4  Adobe Standard 기준 CR3 사본 생성'
-foreach ($c in @($Manifest.cr3_copies)) {
-    $src = Get-RepoPath $c.source_path
-    $dst = Get-RepoPath $c.target_path
-    $size = [long]$c.size_bytes
-    $hash = [string]$c.sha256
-    try {
-        if (-not (Test-FileMatch $src $size $hash)) {
-            Add-Fail "원본 CR3 가 없거나 해시가 다릅니다: $($c.source_path)"
-            continue
+Write-Step '1/5  기준 사진 Adobe Standard CR3 사본 생성'
+if (-not $Manifest) {
+    Add-Fail "release_assets_sha256.json 을 찾을 수 없습니다: $ManifestPath"
+} else {
+    foreach ($c in @($Manifest.cr3_copies)) {
+        $src = Get-RepoPath $c.source_path
+        $dst = Get-RepoPath $c.target_path
+        $size = [long]$c.size_bytes
+        $hash = [string]$c.sha256
+        try {
+            if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+                Write-Skip "$($c.source_path) 없음 (기준 사진을 사용하지 않는 구성)"
+                continue
+            }
+            if (-not (Test-FileMatch $src $size $hash)) {
+                Add-Fail "원본 CR3 해시가 기준과 다릅니다: $($c.source_path)"
+                continue
+            }
+            if ((-not $Force) -and (Test-FileMatch $dst $size $hash)) {
+                Write-Skip "$($c.target_path) (이미 존재, 해시 일치)"
+                continue
+            }
+            Copy-Item -LiteralPath $src -Destination $dst -Force
+            if (Test-FileMatch $dst $size $hash) {
+                Write-Ok "$($c.source_path) -> $($c.target_path)"
+            } else {
+                Add-Fail "복사 후 해시 불일치: $($c.target_path)"
+            }
+        } catch {
+            Add-Fail "$($c.target_path): $($_.Exception.Message)"
         }
-        if ((-not $Force) -and (Test-FileMatch $dst $size $hash)) {
-            Write-Skip "$($c.target_path) (이미 존재, 해시 일치)"
-            continue
-        }
-        Copy-Item -LiteralPath $src -Destination $dst -Force
-        if (Test-FileMatch $dst $size $hash) {
-            Write-Ok "$($c.source_path) -> $($c.target_path)"
-        } else {
-            Add-Fail "복사 후 해시 불일치: $($c.target_path)"
-        }
-    } catch {
-        Add-Fail "$($c.target_path): $($_.Exception.Message)"
     }
 }
 
 # ------------------------------------------------------------------ 2. release assets
-Write-Step '2/4  Release 에셋(Adobe Standard 기준 TIFF) 다운로드'
-if ($SkipAssets) {
+Write-Step '2/5  Release 에셋(기준 사진 Adobe Standard TIFF) 다운로드'
+if (-not $Manifest) {
+    Write-Skip 'release_assets_sha256.json 없음'
+} elseif ($SkipAssets) {
     Write-Skip '-SkipAssets 지정'
 } else {
     $pending = @()
     foreach ($a in @($Manifest.assets)) {
         $dst = Get-RepoPath $a.target_path
-        if ((-not $Force) -and (Test-FileMatch $dst ([long]$a.size_bytes) ([string]$a.sha256))) {
+        if (-not (Test-Path -LiteralPath (Get-BaselineRawPath ([string]$a.name)) -PathType Leaf)) {
+            Write-Skip "$($a.target_path) (기준 RAW 없음)"
+        } elseif ((-not $Force) -and (Test-FileMatch $dst ([long]$a.size_bytes) ([string]$a.sha256))) {
             Write-Skip "$($a.target_path) (이미 존재, 해시 일치)"
         } else {
             $pending += $a
@@ -150,7 +173,7 @@ if ($SkipAssets) {
     }
     if ($pending.Count -gt 0) {
         if (-not (Test-CommandExists 'gh')) {
-            Add-Fail "gh (GitHub CLI) 가 없습니다. 설치 후 'gh auth login' 하고 다시 실행하세요: winget install GitHub.cli"
+            Add-Fail "gh (GitHub CLI) 가 없습니다. 설치 후 'gh auth login' 하고 다시 실행하거나 -SkipAssets 로 건너뛰세요: winget install GitHub.cli"
         } else {
             $staging = Join-Path $Root '.setup_download'
             if (-not (Test-Path -LiteralPath $staging)) { New-Item -ItemType Directory -Path $staging | Out-Null }
@@ -236,7 +259,7 @@ function Install-Venv([string]$Label, [string]$VenvDir, [string[]]$Requirements)
     }
 }
 
-Write-Step '3/4  Python 가상환경 준비'
+Write-Step '3/5  Python 가상환경 준비'
 if ($SkipVenv) {
     Write-Skip '-SkipVenv 지정'
 } else {
@@ -254,78 +277,61 @@ if ($SkipVenv) {
     }
 }
 
-# ------------------------------------------------------------------ 4. local path review
-Write-Step '4/4  로컬 기본 경로 점검 (파일은 수정하지 않음)'
-Write-Ok 'template/_work/scripts/* 는 상대경로 · 환경변수(CANON_PSE_DIR, CANON_REGISTER_CLI, ADOBE_LCP_DIR) · 자동 탐색을 사용합니다.'
-
-$Utf8 = New-Object System.Text.UTF8Encoding($false)
-$PathChecks = @()
-if ((-not $TrackBOnly) -and (Test-Path -LiteralPath (Get-RepoPath 'camera-register') -PathType Container)) {
-    $PathChecks = @(
-        @{ File = 'camera-register/2. PF3 파일 등록 실행 (더블클릭 또는 PF3 드래그앤드롭).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
-        @{ File = 'camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat'; Pattern = 'set "VENV_PY=([^"]+)"'; Label = 'VENV_PY'; Expect = 'studio/.venv/Scripts/python.exe' },
-        @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^STUDIO_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'STUDIO_DIR'; Expect = 'studio' },
-        @{ File = 'camera-register/_scripts/register_pf3_cli.py'; Pattern = '(?m)^DEFAULT_PF3_DIR\s*=\s*Path\(r"([^"]+)"\)'; Label = 'DEFAULT_PF3_DIR'; Expect = $null }
-    )
-}
-
-$review = New-Object System.Collections.ArrayList
-foreach ($chk in $PathChecks) {
-    $file = Get-RepoPath $chk.File
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-        Add-Warn "점검 대상 파일 없음: $($chk.File)"
-        continue
-    }
-    $text = [System.IO.File]::ReadAllText($file, $Utf8)
-    $m = [regex]::Match($text, $chk.Pattern)
-    if (-not $m.Success) {
-        Write-Info "$($chk.File): $($chk.Label) 정의를 찾지 못함 (수동 확인)"
-        continue
-    }
-    $found = $m.Groups[1].Value
-    $exists = Test-Path -LiteralPath $found
-    $expect = $null
-    if ($chk.Expect) { $expect = Get-RepoPath $chk.Expect }
-    $mismatch = $expect -and ($found.TrimEnd('\') -ne $expect.TrimEnd('\'))
-    if ($exists -and -not $mismatch) {
-        Write-Ok "$($chk.Label) = $found"
-    } else {
-        $item = [pscustomobject]@{ File = $chk.File; Label = $chk.Label; Current = $found; Exists = $exists; Suggest = $expect }
-        [void]$review.Add($item)
-        if ($exists) { $state = '존재' } else { $state = '없음' }
-        Write-Host "  [CHECK] $($chk.Label) = $found ($state)" -ForegroundColor Yellow
-    }
-}
-
-# Canon / Adobe 소프트웨어 설치 여부 (참고)
+# ------------------------------------------------------------------ 4. local Canon software
+Write-Step '4/5  로컬 Canon 소프트웨어 확인 (사용자 PC 설치본을 그대로 사용)'
 $pf86 = ${env:ProgramFiles(x86)}
 if (-not $pf86) { $pf86 = $env:ProgramFiles }
+$pseCandidates = @()
+if ($env:CANON_PSE_DIR) { $pseCandidates += $env:CANON_PSE_DIR }
+$pseCandidates += @((Join-Path $env:ProgramFiles 'Canon\Picture Style Editor'), (Join-Path $pf86 'Canon\Picture Style Editor'))
+$pseDir = $null
+foreach ($p in $pseCandidates) { if ($p -and (Test-Path -LiteralPath $p -PathType Container)) { $pseDir = $p; break } }
+if ($pseDir) {
+    Write-Ok "Canon Picture Style Editor: $pseDir"
+    $dll = @((Join-Path $pseDir 'EdsCFParse.dll'), (Join-Path $pseDir 'DPP4Lib\EdsCFParse.dll')) |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ($dll) { Write-Ok "EdsCFParse.dll: $dll (PF3 판독 · 베이스 PF3 런타임 생성)" }
+    else { Add-Warn 'EdsCFParse.dll 을 찾지 못했습니다 (Picture Style Editor 재설치 또는 CANON_PSE_DIR 지정).' }
+    if (Test-Path -LiteralPath (Join-Path $pseDir 'DPP4Lib') -PathType Container) { Write-Ok 'DPP4Lib (기준 렌더 render_bases.py)' }
+    else { Add-Warn 'DPP4Lib 폴더가 없습니다 (추가 RAW 의 기준 렌더 render_bases.py 에 필요).' }
+} else {
+    Add-Warn 'Canon Picture Style Editor 설치 폴더를 찾지 못했습니다 (설치 후 다시 실행하거나 CANON_PSE_DIR 지정).'
+}
 $SoftChecks = @(
-    @{ Name = 'Canon Picture Style Editor'; Paths = @((Join-Path $env:ProgramFiles 'Canon\Picture Style Editor'), (Join-Path $pf86 'Canon\Picture Style Editor')) },
     @{ Name = 'Canon Digital Photo Professional 4'; Paths = @((Join-Path $env:ProgramFiles 'Canon\Digital Photo Professional 4'), (Join-Path $pf86 'Canon\Digital Photo Professional 4')) },
     @{ Name = 'Canon EOS Utility'; Paths = @((Join-Path $pf86 'Canon\EOS Utility'), (Join-Path $env:ProgramFiles 'Canon\EOS Utility')) }
 )
 foreach ($s in $SoftChecks) {
     $hit = $null
     foreach ($p in $s.Paths) { if (Test-Path -LiteralPath $p) { $hit = $p; break } }
-    if ($hit) { Write-Ok "$($s.Name): $hit" } else { Add-Warn "$($s.Name) 설치 폴더를 찾지 못했습니다 (기본 경로 기준)." }
+    if ($hit) { Write-Ok "$($s.Name): $hit" } else { Write-Info "$($s.Name) 설치 폴더를 찾지 못했습니다 (기본 경로 기준, 해당 기능을 쓸 때만 필요)." }
 }
+
+# ------------------------------------------------------------------ 5. template inputs
+Write-Step '5/5  Track B 입력 준비 상태 (template\)'
+$tmpl = Get-RepoPath 'template'
+$baselineIds = @()
+if ($Manifest) { $baselineIds = @($Manifest.assets | ForEach-Object { ([string]$_.name) -replace '_AdobeStandard\.tif$', '' }) }
+$raws = @(Get-ChildItem -LiteralPath $tmpl -File -ErrorAction SilentlyContinue |
+    Where-Object { @('.cr3', '.cr2') -contains $_.Extension.ToLowerInvariant() -and $_.BaseName -notlike '*_AdobeStandard' })
+if ($raws.Count -eq 0) {
+    Write-Todo 'Canon RAW 가 없습니다. 기본 기준 사진을 복원하거나 직접 촬영한 RAW(.CR3/.CR2)를 template\ 에 넣으세요 (template\README.md 1절).'
+} else {
+    Write-Ok "Canon RAW $($raws.Count)장: $(($raws | ForEach-Object { $_.Name }) -join ', ')"
+    foreach ($r in $raws) {
+        $ref = Join-Path $tmpl ($r.BaseName + '_AdobeStandard.tif')
+        if (Test-Path -LiteralPath $ref -PathType Leaf) { Write-Ok "$($r.BaseName)_AdobeStandard.tif" }
+        elseif ($baselineIds -contains $r.BaseName) { Write-Info "$($r.BaseName)_AdobeStandard.tif 없음 (기본 기준 사진: -SkipAssets 없이 setup.ps1 실행 시 다운로드. 렌더 · 정합 캐시는 동봉)" }
+        else { Write-Todo "$($r.BaseName)_AdobeStandard.tif 내보내기 필요 (Adobe Standard, 프리셋 없음, 16-bit Adobe RGB)" }
+    }
+}
+if (Test-Path -LiteralPath (Join-Path $tmpl 'HaldCLUT_AdobeStandard.tif') -PathType Leaf) { Write-Ok 'HaldCLUT_AdobeStandard.tif' }
+else { Write-Todo 'HaldCLUT_AdobeStandard.tif: Hald 경로를 쓸 때 HaldCLUT_Identity.png 를 프리셋 없이 한 번 내보내세요.' }
+Write-Info '자세한 점검: template\_work\scripts 에서 ..\.venv\Scripts\python.exe check_env.py'
 
 # ------------------------------------------------------------------ summary
 Write-Host ''
 Write-Host '================ 요약 ================' -ForegroundColor Cyan
-if ($review.Count -gt 0) {
-    Write-Host '새 PC 에서 확인/수정이 필요한 로컬 경로:' -ForegroundColor Yellow
-    foreach ($r in $review) {
-        Write-Host "  - $($r.File)"
-        Write-Host "      $($r.Label) 현재값: $($r.Current)"
-        if ($r.Suggest) { Write-Host "      권장값    : $($r.Suggest)" }
-        elseif (-not $r.Exists) { Write-Host '      -> 이 PC 에 해당 경로가 없습니다. 실제 위치로 바꾸거나, 해당 기능을 쓸 때 경로를 직접 지정하세요.' }
-    }
-    Write-Host '  (camera-register/ 와 studio/camera_install/ 은 원본 그대로 보관된 도구입니다. 경로만 필요한 만큼 직접 수정하세요.)'
-} else {
-    Write-Host '로컬 경로 점검: 확인이 필요한 항목 없음' -ForegroundColor Green
-}
 if ($script:Warnings.Count -gt 0) {
     Write-Host "경고 $($script:Warnings.Count)건:" -ForegroundColor Yellow
     foreach ($w in $script:Warnings) { Write-Host "  - $w" }
@@ -335,5 +341,5 @@ if ($script:Failures.Count -gt 0) {
     foreach ($f in $script:Failures) { Write-Host "  - $f" }
     exit 1
 }
-Write-Host '완료: 모든 단계가 성공했습니다.' -ForegroundColor Green
+Write-Host '완료: 설정 단계가 성공했습니다.' -ForegroundColor Green
 exit 0

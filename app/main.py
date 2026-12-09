@@ -1,4 +1,4 @@
-"""Canon PF3 Studio (Track A) entrypoint.
+"""Better Picture Style (Track A) entrypoint.
 
 A0: single-instance guard stub + startup hook. A1/A2 plug the PySide6 main
 window in via :func:`register_window_factory` (or by replacing
@@ -11,7 +11,7 @@ import os
 import sys
 from typing import Callable, Optional
 
-APP_ID = "CanonPF3Studio.TrackA"
+APP_ID = "BetterPictureStyle.TrackA"
 _MUTEX_NAME = "Local\\" + APP_ID + ".SingleInstance"
 
 _window_factory: Optional[Callable[[list[str]], int]] = None
@@ -65,7 +65,7 @@ def _default_window_factory(argv: list[str]) -> int:
     try:
         from app.ui.main_window import run  # type: ignore  # provided in A1
     except ImportError:
-        print("Canon PF3 Studio: UI is not available yet (Milestone A1).", file=sys.stderr)
+        print("Better Picture Style: UI is not available yet (Milestone A1).", file=sys.stderr)
         return 0
     return int(run() or 0)  # main_window.run() builds QApplication from sys.argv
 
@@ -104,7 +104,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if not guard.acquire():
         from app.core.strings_ko import APP
 
-        print(APP.get("already_running", "Canon PF3 Studio is already running."), file=sys.stderr)
+        print(APP.get("already_running", "Better Picture Style is already running."), file=sys.stderr)
         return 1
     try:
         return (_window_factory or _default_window_factory)(argv)

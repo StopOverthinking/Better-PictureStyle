@@ -33,6 +33,10 @@
 - `UPSTREAM_INFO.md` (이 파일)
 - `requirements-lock.txt` — 원본 `.venv` 설치 패키지 스냅샷 (카메라 등록 도구용 `frida`/`capstone`/`pefile`)
 
+## 이 저장소에서 수정한 upstream 파일
+
+- `UI_SMOKE_TEST.py` — 필름스트립 점검용 세로 RAW 경로를 환경변수 `CANON_STYLE_STUDIO_SMOKE_RAW` 로 지정 (미지정 · 파일 없음이면 해당 단계 건너뜀)
+
 ## upstream 과 다시 비교하는 방법
 
 ```powershell

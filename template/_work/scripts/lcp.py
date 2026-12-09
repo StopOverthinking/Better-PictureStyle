@@ -1,15 +1,17 @@
 """Adobe LCP (lens profile) vignetting model: parse + interpolate over focal length / focus distance / aperture.
 Read-only access to the Adobe CameraRaw LensProfiles directory (never modified).
-Override path via environment variable ADOBE_LCP_DIR.
+Override path via environment variable ADOBE_LCP_DIR (default %PROGRAMDATA%/Adobe/CameraRaw/LensProfiles/1.0, searched
+recursively for the profile whose stCamera:Lens / LensPrettyName matches the photo's lens).
 
 Model (Adobe Camera Model spec): normalised radius r = |p - c| / (fx * max(W,H)), fx = FocalLength / sensor_long_mm
-(no FocalLengthX/ImageXCenter in these Version-2 profiles -> defaults: centre 0.5/0.5, fx from nominal focal).
+(no FocalLengthX/ImageXCenter in Version-2 profiles -> defaults: centre 0.5/0.5, fx from nominal focal).
 Vignette gain V(r) = 1 + a1 r^2 + a2 r^4 + a3 r^6 (or the piecewise table when present); correction = 1 / V(r),
 applied to RAW-linear data in ACR.
 OPTIONAL / advanced: not used by the default pipeline. The Adobe references and new targets are all exported lens OFF
-(common.LENS_ON_ADOBE = set(), base <ID>.xmp: LensProfileEnable=0); build_lut.py (M, valid_M) / build_T.py (valid_T)
+(common.LENS_ON_ADOBE = set(), sidecar <ID>.xmp: LensProfileEnable=0); build_lut.py (M, valid_M) / build_T.py (valid_T)
 only mask r < LENS_ON_RMAX for references in LENS_ON_ADOBE or where Adobe/target lens states differ.
-SHOTS are properties of the 4 fixed CR3 files, so this model stays valid for every new style."""
+Per-image shooting data (lens, focal length, aperture, focus distance, sensor size) is read from the photo's own
+Lightroom sidecar <ID>.xmp (exif:/aux: properties), so the model follows whatever RAWs are in template/."""
 import math, os, re, xml.etree.ElementTree as ET
 import numpy as np
 from pathlib import Path
@@ -20,21 +22,63 @@ def discover_lcp_dir() -> Path:
     if env_dir:
         return Path(env_dir).expanduser()
     program_data = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData"))
-    return program_data / "Adobe" / "CameraRaw" / "LensProfiles" / "1.0" / "Sigma" / "Canon"
+    return program_data / "Adobe" / "CameraRaw" / "LensProfiles" / "1.0"
 
 
 LCP_DIR = discover_lcp_dir()
-LCP_FILES = {"50-120": LCP_DIR / "Canon (Sigma 50-120mm F2.8 DC OS C026) - RAW.lcp",
-             "16-300": LCP_DIR / "Canon (SIGMA 16-300mm F3.5-6.7 DC OS C025) - RAW.lcp"}
 NS = {"rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#", "st": "http://ns.adobe.com/photoshop/1.0/camera-profile"}
 ST = "{%s}" % NS["st"]
-SENSOR_LONG_MM = 6960 / (102732108 / 32768) * 10      # EXIF FocalPlaneXResolution (px/cm) -> 22.2 mm (EOS R7)
 
-# per-image shooting data (from the XMP sidecars: exif:FocalLength / FNumber, aux:ApproximateFocusDistance)
-SHOTS = {"01_flowers": dict(lens="50-120", f=102.0, N=2.8, dist=1.24),
-         "02_sky_tree": dict(lens="16-300", f=16.0, N=7.1, dist=3.46),
-         "03_backlight": dict(lens="16-300", f=22.0, N=7.1, dist=11.5),
-         "04_portrait": dict(lens="50-120", f=120.0, N=2.8, dist=10000.0)}   # 4294967295 = infinity
+
+def _num(v):
+    """'102/1' | '2.8' -> float; None if absent/unparseable."""
+    if v is None: return None
+    try:
+        if "/" in v:
+            a, b = v.split("/", 1); return float(a) / float(b) if float(b) else None
+        return float(v)
+    except ValueError:
+        return None
+
+
+def xmp_props(text):
+    """{'exif:FocalLength': '102/1', 'aux:Lens': ...} for simple exif/aux/exifEX/tiff properties (attribute or element form)."""
+    d = {}
+    for m in re.finditer(r'\b((?:exif|exifEX|aux|tiff):\w+)="([^"]*)"', text): d.setdefault(m.group(1), m.group(2))
+    for m in re.finditer(r'<((?:exif|exifEX|aux|tiff):\w+)>([^<]*)</\1>', text): d.setdefault(m.group(1), m.group(2).strip())
+    return d
+
+
+def shot_info(img, sidecar=None):
+    """Lens / focal / aperture / focus distance / sensor long side (mm) of <ID> from its sidecar XMP."""
+    if sidecar is None:
+        import common
+        sidecar = common.xmp_base(img)
+    p = xmp_props(Path(sidecar).read_text("utf8", "ignore")) if Path(sidecar).is_file() else {}
+    lens = p.get("aux:Lens") or p.get("exifEX:LensModel")
+    f, N = _num(p.get("exif:FocalLength")), _num(p.get("exif:FNumber"))
+    dist = _num(p.get("aux:ApproximateFocusDistance"))
+    if dist is None or dist > 1e6: dist = 10000.0                     # 4294967295 = infinity
+    px = max(_num(p.get("exif:PixelXDimension")) or 0, _num(p.get("tiff:ImageWidth")) or 0,
+             _num(p.get("exif:PixelYDimension")) or 0, _num(p.get("tiff:ImageLength")) or 0)
+    res = _num(p.get("exif:FocalPlaneXResolution")); unit = {"2": 25.4, "3": 10.0, "4": 1.0}.get(p.get("exif:FocalPlaneResolutionUnit"), 25.4)
+    sensor = px / res * unit if px and res else None
+    missing = [k for k, v in (("lens", lens), ("focal", f), ("aperture", N), ("sensor", sensor)) if v is None]
+    if missing:
+        raise ValueError(f"{Path(sidecar).name}: 렌즈 메타데이터 부족 {missing}")
+    return dict(lens=lens, f=f, N=N, dist=dist, sensor_long_mm=sensor)
+
+
+def find_lcp(lens, root=None):
+    """Raw-file LCP under `root` whose stCamera:Lens or LensPrettyName equals `lens` (first match, RAW profiles first)."""
+    root = Path(root) if root is not None else LCP_DIR
+    files = sorted(root.rglob("*.lcp"), key=lambda q: (" - RAW" not in q.name, q.name.lower())) if root.is_dir() else []
+    pats = [re.compile(r'(?:stCamera:|<stCamera:)(?:Lens|LensPrettyName)(?:="|>)' + re.escape(lens) + r'["<]')]
+    for q in files:
+        try: t = q.read_text("utf8", "ignore")
+        except OSError: continue
+        if any(pt.search(t) for pt in pats): return q
+    raise FileNotFoundError(f"LCP 없음: {lens!r} (ADOBE_LCP_DIR={root})")
 
 
 def _get(el, name):
@@ -111,22 +155,22 @@ def profile_corner(entries, f):
     ks = sorted(g); vals = [float(np.mean(g[k])) for k in ks]
     return float(np.interp(-1 / f, [-1 / k for k in ks], vals))
 
-def radius_map(H, W, f, r_corner=None):
+def radius_map(H, W, f, r_corner=None, sensor_long_mm=22.3):
     """LCP-normalised radius for an (H,W) image (centre = image centre). If r_corner is given, the image corner
     is pinned to it (effective focal length of the profile), otherwise nominal f / sensor width is used."""
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float64)
     rp = np.hypot(xx - (W - 1) / 2, yy - (H - 1) / 2)
     if r_corner is not None: return rp / rp.max() * r_corner
-    fx = f / SENSOR_LONG_MM
+    fx = f / sensor_long_mm
     return rp / (fx * max(W, H))
 
 
-def devignette_gain(img, H, W):
+def devignette_gain(img, H, W, shot=None):
     """Multiplicative correction map 1/V(r) at target geometry (H,W) for image `img` + metadata."""
-    s = SHOTS[img]; ents = parse(LCP_FILES[s["lens"]])
-    rc_nom = 0.5 * math.hypot(1, 2 / 3) * SENSOR_LONG_MM / s["f"]
+    s = shot or shot_info(img); ents = parse(find_lcp(s["lens"]))
+    rc_nom = 0.5 * math.hypot(1, 2 / 3) * s["sensor_long_mm"] / s["f"]
     rc = profile_corner(ents, s["f"])
-    rmap = radius_map(H, W, s["f"], rc); rr = np.linspace(0, rmap.max() * 1.001, 512)
+    rmap = radius_map(H, W, s["f"], rc, s["sensor_long_mm"]); rr = np.linspace(0, rmap.max() * 1.001, 512)
     V, uf = vignette(ents, s["f"], s["N"], s["dist"], rr)
     V = np.clip(V, 0.05, 1.5)
     g = np.interp(rmap, rr, 1.0 / V)
@@ -137,11 +181,11 @@ def devignette_gain(img, H, W):
 
 
 if __name__ == "__main__":
-    import json
-    for k, p in LCP_FILES.items():
-        es = parse(p)
-        print(k, len(es), "entries; focals", sorted({e["f"] for e in es}), "AVs", sorted({round(e["av"], 2) for e in es}),
-              "dists", sorted({e["dist"] for e in es}), "piecewise", sum(e["piecewise"] is not None for e in es), "fx", {e["fx"] for e in es})
-    for img in SHOTS:
-        g, m = devignette_gain(img, 1080, 1620) if img in ("01_flowers", "04_portrait") else devignette_gain(img, 1620, 1080)
+    import json, common
+    for img in common.require_images("lcp.py"):
+        W, H = common.render_size(img)
+        try:
+            g, m = devignette_gain(img, H, W)
+        except (OSError, ValueError) as ex:
+            print(img, "skip:", ex); continue
         print(img, json.dumps({k: v for k, v in m.items() if k != "V_at_r"}), "\n   V(r):", m["V_at_r"])

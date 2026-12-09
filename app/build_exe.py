@@ -4,9 +4,10 @@ Usage (from the repository root):
     python app/build_exe.py              # PyInstaller build + audit
     python app/build_exe.py --audit-only # audit an existing app/build + app/dist
 
-The audit fails (exit 1) when any Canon binary/style/profile/RAW file, Track B
-document or excluded studio module is found in the bundle, or when there is
-nothing to audit. Result: app/build/packaging_audit.json
+The audit fails (exit 1) when any Canon DLL, picture style (.pf3/.pf2), colour
+profile (.icc/.icm), camera RAW (.cr2/.cr3/.crw), commercial preset brand name,
+Track B document or excluded studio module is found in the bundle, or when there
+is nothing to audit. Result: app/build/packaging_audit.json
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from typing import Iterable
 
 APP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = APP_DIR.parent
-EXE_NAME = "CanonBetterPictureStyle"
+EXE_NAME = "BetterPictureStyle"
 DIST_DIR = APP_DIR / "dist"
 BUILD_DIR = APP_DIR / "build"
 AUDIT_FILE = "packaging_audit.json"
@@ -47,9 +48,18 @@ HIDDEN_IMPORTS = ("app.ui.main_window", "frida", "_frida", "unicodedata", "hashl
 # ---------------------------------------------------------------------------
 # Audit rules
 # ---------------------------------------------------------------------------
+# Python/Qt runtime DLLs are expected in the bundle; any DLL named like a Canon library or located
+# under a "Canon" install folder is not.
 CANON_DLL_KEYS = ("edscfparse", "edsdk", "dppcore", "dpp4lib", "edsimage")
-FORBIDDEN_SUFFIXES = {".pf3": "canon_style", ".icc": "color_profile", ".icm": "color_profile",
+CANON_DIR_SEGMENT = "canon"
+FORBIDDEN_SUFFIXES = {".pf3": "canon_style", ".pf2": "canon_style",
+                      ".icc": "color_profile", ".icm": "color_profile",
                       ".cr3": "raw_image", ".cr2": "raw_image", ".crw": "raw_image"}
+# Commercial preset-pack brand names never appear in bundle entries, sources or docs.
+BRAND_PATTERNS = (
+    re.compile(r"(?<![A-Za-z0-9])R[N]I(?![A-Za-z0-9])"),
+    re.compile(r"R[e]ally[\s_-]*N[i]ce[\s_-]*I[m]ages", re.IGNORECASE),
+)
 TRACK_B_NAMES = {"agents.md", "claude.md", "skill.md", "setup.ps1"}
 TRACK_B_DIRS = {"template", "skills"}
 STUDIO_NAMES = {"canon_style_studio.py", "canon_dpp_worker.py", "canon_engine.py", "canon_runtime.py",
@@ -70,7 +80,10 @@ def classify_entry(entry: str) -> str | None:
     lower = norm.lower()
     parts = [p for p in lower.split("/") if p]
     name = parts[-1] if parts else lower
-    if name.endswith(".dll") and any(key in name for key in CANON_DLL_KEYS):
+    if any(p.search(norm) for p in BRAND_PATTERNS):
+        return "brand_name"
+    if name.endswith(".dll") and (any(key in name for key in CANON_DLL_KEYS)
+                                  or CANON_DIR_SEGMENT in parts[:-1]):
         return "canon_dll"
     suffix = os.path.splitext(name)[1]
     if suffix in FORBIDDEN_SUFFIXES:

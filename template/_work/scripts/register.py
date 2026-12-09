@@ -45,15 +45,20 @@ def warp(img,th,_=None,extra=None):
     sx=xx+dx; sy=yy+dy
     return np.stack([ndimage.map_coordinates(img[...,c],[sy,sx],order=1,mode="nearest") for c in range(img.shape[2])],-1).astype(np.float32), np.hypot(dx,dy)
 if __name__=="__main__":
+    IMGS=common.require_images("register.py")
     args=[a for a in sys.argv[1:] if not a.startswith("--")]; force="--force" in sys.argv
-    kinds=args or ["target"]+(["adobe"] if any(not (OUT/f"{i}_adobe.npy").exists() for i in common.IMAGES) else [])
+    kinds=args or ["target"]+(["adobe"] if any(not (OUT/f"{i}_adobe.npy").exists() for i in IMGS) else [])
+    miss=[i for i in IMGS if not common.render_png(i).exists()]
+    if miss: sys.exit(f"renders/<ID>_Standard.png 없음: {miss} -> 먼저 render_bases.py 실행")
     rp=common.REPORTS/"registration.json"; rep=json.load(open(rp)) if rp.exists() else {}
-    for img in common.IMAGES:
+    for img in IMGS:
         ref=lum_enc_from_srgb8(np.asarray(Image.open(common.RENDERS/f"{img}_Standard.png")).astype(np.float64))
         rep.setdefault(img,{})
         for kind in kinds:
             if (OUT/f"{img}_{kind}.npy").exists() and not force: print(img,kind,"skip (exists)",flush=True); continue
-            mov_lin=np.load(T/f"{img}_{kind}_linAdobe.npy"); mov=lum_enc_from_linadobe(mov_lin)
+            src=T/f"{img}_{kind}_linAdobe.npy"
+            if not src.exists(): sys.exit(f"{src.name} 없음 -> 먼저 prep_targets.py {kind}")
+            mov_lin=np.load(src); mov=lum_enc_from_linadobe(mov_lin)
             th,_,P,res,keep=estimate(ref,mov)
             for it in range(2):
                 al,disp=warp(mov_lin,th)

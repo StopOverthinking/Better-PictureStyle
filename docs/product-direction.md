@@ -55,8 +55,8 @@
 
 | 현재 경로 | 배치 | 비고 |
 |---|---|---|
-| `template/`, `skills/`, `setup.ps1`, `release_assets_sha256.json` | **Track B** | 제작 파이프라인 · 에이전트 문서 · 기준 자산 복원 |
-| `camera-register/`, `studio/camera_install/` | **Track A 의 검증된 등록 흐름 참고 기반** | 원본 보존 원칙 유지(수정하지 않음). 신규 EXE 앱 설계 시 검증된 동작 기준으로만 참고 |
+| `template/`, `skills/`, `setup.ps1`, `release_assets_sha256.json` | **Track B** | 제작 파이프라인 · 에이전트 문서 · 환경 설정 · 기본 기준 세트(기준 사진 2장 · 기준 Hald, 사용자 RAW 추가 · 교체 가능) |
+| `camera-register/`, `studio/camera_install/` | **Track A 의 검증된 등록 흐름 참고 기반** | 검증된 등록 로직은 그대로 유지(실행 경로만 저장소 상대경로). 신규 EXE 앱 설계 시 검증된 동작 기준으로만 참고 |
 | `studio/` (Canon Style Studio GUI) | **레거시 / 참고 보관** (일부 검증 로직은 내부 엔진 후보) | 신규 일반 사용자 EXE 앱에 편집기 UI 를 넣지 않음. 5장 참고 |
 | `docs/` | 공통 | 방침 · 분석 문서 |
 
@@ -166,7 +166,7 @@ Track A 앱은 복잡한 RAW 현상 편집기가 아닙니다. **완전한 한�
 
 ### 4.1 EXE 릴리즈와의 분리 원칙
 
-- Track B 는 Track A EXE 릴리즈와 **저장소 또는 배포 단위를 분리**합니다. EXE 릴리즈에는 제작 스크립트 · 에이전트 문서 · 기준 자산을 넣지 않습니다.
+- Track B 는 Track A EXE 릴리즈와 **저장소 또는 배포 단위를 분리**합니다. EXE 릴리즈에는 제작 스크립트 · 에이전트 문서 · 템플릿을 넣지 않습니다.
 - 일반 사용자가 받는 배포물에는 `AGENTS.md` · `CLAUDE.md` · `SKILL.md` · `template/` 같은 개발자 / AI 용 파일이 **하나도 보이지 않아야** 합니다.
 - Track B 의 최종 산출물은 Track A 앱이 그대로 받아들이는 `.pf3` 입니다. 카메라 등록은 Track A 앱(출시 전에는 기존 검증된 등록 흐름)으로 안내하는 것을 기본 경로로 합니다.
 
@@ -175,28 +175,28 @@ Track A 앱은 복잡한 RAW 현상 편집기가 아닙니다. **완전한 한�
 | 요건 | 내용 |
 |---|---|
 | 문서 체계 | `AGENTS.md`(에이전트 공통 진입점: Codex · Antigravity 등) / `CLAUDE.md`(Claude Code 진입점, 공통 내용은 `AGENTS.md` 참조) / `SKILL.md`(제작 · 검증 워크플로우). 세 문서의 규칙이 서로 모순되지 않도록 단일 출처를 정함 |
-| **경로 하드코딩 제거** | 원 작업 PC 의 절대경로 · 개인 계정 경로를 문서와 스크립트에서 제거. **저장소 상대경로 + 환경변수 재정의 + 설치 위치 자동 탐색**만 사용 |
+| **경로 하드코딩 금지** | 문서와 스크립트에 개인 PC 절대경로 · 계정 경로를 쓰지 않음. **저장소 상대경로 + 환경변수 재정의 + 설치 위치 자동 탐색**만 사용 |
 | **표준 규격 생성** | 기본 산출물은 항상 33³ 12-bit LUT PF3, **정확히 `434,511` B**, `PSP` 헤더, `0x40001070` / `0x40001071` 테이블 |
 | **사전 검증 필수** | 산출물 전달 전 `check_pf3` · `validate_for_camera` 단계를 반드시 통과. 실패 시 산출물로 인정하지 않음 |
 | **명확한 입출력 계약** | 아래 4.3 표를 문서에 고정. 각 단계 명령 · 입력 파일 · 출력 파일 · 성공 판정(리포트의 통과 필드, 종료 코드)을 명시 |
-| 재현 가능한 환경 | `setup.ps1` 로 가상환경 · 기준 자산을 복원하고 SHA-256 으로 대조. 패키지 버전 고정 |
+| 재현 가능한 환경 | `setup.ps1` 로 기준 사진 Release 에셋(SHA-256 검증) · 가상환경을 준비하고 로컬 Canon 소프트웨어 · `template/` 입력 준비 상태를 점검. 패키지 버전 고정 |
 | 비대화형 실행 | 에이전트가 사람 입력 없이 끝까지 실행할 수 있도록 모든 단계를 CLI 인자로 제어. 오래 걸리는 단계는 로그 파일 경로를 고정 |
-| 출처 비공개 원칙 | 스타일 이름 · 파일명 · 리포트 어디에도 특정 상용 프리셋 팩 등 출처 표기를 넣지 않음 |
-| Canon 자산 비재배포 | Canon DLL · ICC 등은 사용자가 설치한 Canon 소프트웨어에서 찾아 사용 |
+| 이름 규칙 | 스타일 이름 · 파일명 · 리포트에는 사용자가 정한 이름만 사용 (상용 프리셋 팩 이름 · 출처 표기 없음) |
+| Canon 소프트웨어는 설치본 사용 | Canon DLL · ICC 등은 사용자가 설치한 Canon 소프트웨어에서 찾아 사용. PF3 베이스 템플릿도 설치된 `EdsCFParse.dll` 로 생성 |
 | 범위 고정 | 에이전트 문서에도 5장 비목표를 명시해, 에이전트가 촬영 · 편집 GUI · 범용 변환 기능을 "개선"이라며 추가하지 않도록 함 |
 
 ### 4.3 입출력 계약 (요약)
 
 | 구분 | 내용 |
 |---|---|
-| 입력 | Lightroom 내보내기 TIFF 4장(`template/<ID>.tif`) + Hald 내보내기(`HaldCLUT_Identity.tif`), 또는 이에 준하는 LUT 재료. 세부 규칙은 [`template/README.md`](../template/README.md) |
-| 처리 | `check_env → validate_tiffs → prep_targets → register → build_T → build_lut → build_pf3 → preview_grid → check_pf3 → validate_for_camera → pack` |
+| 입력 | 기준 데이터(기본 동봉 기준 사진 2장 `01_flowers` · `02_sky_tree` + 렌더 · 정합 캐시 · `HaldCLUT_AdobeStandard.tif`, 필요 시 사용자 RAW 추가 · 교체) 위에 Lightroom 내보내기 TIFF(`template/<ID>.tif`) + Hald 내보내기(`HaldCLUT_Identity.tif`), 또는 `crs:RGBTable` 크리에이티브 프로필 `.xmp`. 세부 규칙은 [`template/README.md`](../template/README.md) |
+| 처리 | (RAW 추가 · 교체 시 1회) `render_bases → prep_targets adobe → register adobe`, 이후 `check_env → validate_tiffs → prep_targets → register → build_T → build_lut → build_pf3 → preview_grid → check_pf3 → validate_for_camera → pack` |
 | 출력 | `<STYLE>_LUT.pf3` (434,511 B) + 단계별 리포트(JSON) + 배포용 팩 |
 | 성공 판정 | 리포트의 무결성 통과 필드 · 사전 검증 통과 · 파일 크기 일치. 하나라도 실패하면 실패 |
 | 카메라 | 제작 · 검증 단계는 카메라 없이 완결. 촬영 명령은 실행하지 않음 |
 
-> 현재 상태: 기존 [`SKILL.md`](../skills/canon-pf3-lut-workflow/SKILL.md) · [`template/CLAUDE.md`](../template/CLAUDE.md) 와 일부 스크립트에는
-> 원 작업 PC 의 절대경로가 남아 있습니다([`README.md` §3 "로컬 경로 확인"](../README.md) 참고). 6장 로드맵 B1 에서 정리합니다.
+> 경로 규칙: [`SKILL.md`](../skills/canon-pf3-lut-workflow/SKILL.md) · [`template/CLAUDE.md`](../template/CLAUDE.md) · 스크립트는 저장소 상대경로와
+> 환경변수(`CANON_PSE_DIR`, `CANON_REGISTER_CLI`, `ADOBE_LCP_DIR`) · 설치 위치 자동 탐색만 사용합니다([`README.md` §3](../README.md) 참고).
 
 ---
 
@@ -246,7 +246,7 @@ Track A 앱은 복잡한 RAW 현상 편집기가 아닙니다. **완전한 한�
 
 | 단계 | 목표 | 주요 산출 | 완료 기준 |
 |---|---|---|---|
-| **B1** | 경로 하드코딩 제거 | 스크립트 경로를 저장소 상대경로 · 환경변수 · 자동 탐색으로 전환, `SKILL.md` · `CLAUDE.md` 경로 갱신 (`camera-register/` · `studio/camera_install/` 은 원본 보존 — `setup.ps1` 안내로만 처리) | 새 PC 에서 `setup.ps1` 후 개인 경로 없이 전체 파이프라인 실행 |
+| **B1** | 경로 하드코딩 제거 | 스크립트 경로를 저장소 상대경로 · 환경변수 · 자동 탐색으로 전환, `SKILL.md` · `CLAUDE.md` 경로 갱신, `camera-register/` 실행 경로도 저장소 상대경로로 통일 | 새 PC 에서 `setup.ps1` 후 개인 경로 없이 전체 파이프라인 실행 |
 | **B2** | 에이전트 문서 체계 | `AGENTS.md` 신설, `CLAUDE.md` / `SKILL.md` 정렬, 입출력 계약 · 비목표 명시 | 서로 다른 에이전트가 문서만 읽고 434,511 B PF3 생성 · 사전 검증 통과 |
 | **B3** | 제작 품질 진단 (선택) | 생성 PF3 의 DPP4Lib 로드 진단(카메라 전용 산출물의 알려진 한계 기록용), LUT 이상 징후 리포트, 크리에이티브 프로필 **임포트** | 리포트가 추가되어도 산출물 규격(33³ · 434,511 B)은 불변 |
 | **B4** | 분리 배포 | Track B 전용 저장소 또는 릴리즈 패키지, Track A EXE 릴리즈와 분리 | EXE 릴리즈에 개발자 / AI 용 파일 0건 |

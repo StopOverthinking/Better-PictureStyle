@@ -1,4 +1,4 @@
-"""Minimal monochrome SVG icon set for Canon Better Picture Style.
+"""Minimal monochrome SVG icon set for Better Picture Style.
 
 Rendered via QSvgRenderer at crisp HiDPI resolution with dynamic tinting.
 """

@@ -1,4 +1,4 @@
-"""Neutral studio-dark theme for Canon Better Picture Style.
+"""Neutral studio-dark theme for Better Picture Style.
 
 Low-chroma neutral charcoal keeps photo color judgment accurate, while Canon
 red is reserved strictly for the primary camera-registration CTA.

@@ -38,7 +38,7 @@ log = logging.getLogger(__name__)
 VERIFIED_EU3_VERSIONS: tuple[str, ...] = ("3.21.11.2",)
 KNOWN_SAFE_CARRIER_SIZES: dict[int, str] = {83076: "canon-17-node", 16744: "canon-rp"}
 
-ENV_STUDIO_DIR = "CBPS_STUDIO_DIR"
+ENV_STUDIO_DIR = "BPS_STUDIO_DIR"
 _EOS_HOOK_MODULE = "camera_install.eos_hook"
 
 _DEFAULT_ERROR_BY_STATUS = {

@@ -5,3 +5,5 @@ numpy>=1.26
 frida>=16.0
 pefile>=2023.2.7
 capstone>=5.0
+# Build-only: app/build_exe.py (single-file EXE + bundle audit)
+pyinstaller>=6.0

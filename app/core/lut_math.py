@@ -87,8 +87,28 @@ def _check_lut(lut33: np.ndarray) -> np.ndarray:
     return arr
 
 
+def monotone_own(lut33: np.ndarray) -> np.ndarray:
+    """Make output channel c non-decreasing along input axis c (Canon table spec).
+
+    Mean of the forward running max and backward running min, the same projection
+    Track B uses; already-monotone channels are returned unchanged.
+    """
+    out = np.array(lut33, dtype=np.float32, copy=True)
+    for c in range(3):
+        a = np.moveaxis(out[..., c], c, -1)
+        up = np.maximum.accumulate(a, axis=-1)
+        dn = np.minimum.accumulate(a[..., ::-1], axis=-1)[..., ::-1]
+        out[..., c] = np.moveaxis(np.float32(0.5) * (up + dn), -1, c)
+    return out
+
+
 def apply_adjustments(lut33: np.ndarray, adj: Adjustments) -> np.ndarray:
-    """Strength -> brightness -> contrast -> saturation (Rec.709 luma). Neutral steps are skipped."""
+    """Strength -> brightness -> contrast -> saturation (Rec.709 luma). Neutral steps are skipped.
+
+    Strength, brightness and contrast keep each channel monotone along its own axis.
+    Saturation mixes channels through luma, which can invert a channel when the source
+    look has cross-channel terms, so its result is projected back to own-channel monotone.
+    """
     a = adj.clamped()
     out = _check_lut(lut33).copy()
     if a.strength != 100:
@@ -102,6 +122,7 @@ def apply_adjustments(lut33: np.ndarray, adj: Adjustments) -> np.ndarray:
         out = np.clip(out, 0.0, 1.0)
         y = (out @ LUMA_709)[..., None]
         out = y + (out - y) * np.float32(1.0 + a.saturation / 50.0)
+        out = monotone_own(np.clip(out, 0.0, 1.0))
     return np.clip(out, 0.0, 1.0).astype(np.float32, copy=False)
 
 
@@ -349,6 +370,6 @@ def export_adjusted_pf3(doc: LutDocument, adj: Adjustments, style_name: Optional
 
 __all__ = [
     "Adjustments", "LutError", "CubeError", "LutDocument", "user_error_key",
-    "identity_lut33", "apply_adjustments", "parse_cube_file", "apply_lut33_to_image",
+    "identity_lut33", "monotone_own", "apply_adjustments", "parse_cube_file", "apply_lut33_to_image",
     "load_lut_document", "export_adjusted_pf3", "LUMA_709",
 ]

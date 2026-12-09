@@ -1,8 +1,10 @@
 """Step 4: T = AdobeStandard -> target look, 33^3 LUT in the sRGB-encoded domain  -> cache/G_T33.npy
 
 Sources (two mutually exclusive modes):
-  1) Default (Hald pair exported from Lightroom with identical export settings):
-       HaldCLUT_AdobeStandard.tif (Adobe, no preset)  ->  HaldCLUT_Identity.tif (new preset)
+  1) Default (Hald pair exported from the user's Lightroom/ACR with identical export settings):
+       HaldCLUT_AdobeStandard.tif (identity Hald, no preset; exported once)  ->  HaldCLUT_Identity.tif (new preset)
+     The reference must be a real Lightroom export: Lightroom's no-preset rendering of HaldCLUT_Identity.png is not the
+     identity (saturated colours move by tens of 8-bit levels), so the pair isolates the preset from that baseline.
      The Hald captures every *global* colour/tone operation Lightroom applies to an RGB image. Raw-only settings
      (camera profile / calibration, lens, local masks, grain) are NOT captured -> check the photo diagnostics below.
   2) Direct Adobe Creative Profile XMP import (--from-xmp=<PROFILE.xmp>):
@@ -15,9 +17,9 @@ Options
                      Use when the photo LOO table shows the Hald-only T missing raw-only settings.
 Report: reports/T_build.json (per-image ΔE2000 of identity / Hald-T or xmp_T / photo+Hald LOO vs the target photos).
 Photo pairs use the lens-consistent mask valid_T (data.py): r < common.LENS_ON_RMAX (0.62) wherever the Adobe reference
-and the target differ in lens profile state. With the template's base <ID>.xmp (LensProfileEnable/Sharpness/
-AutoLateralCA/ColorNoiseReduction = 0) nothing is masked: since 2026-12-08 all four Adobe references are also lens OFF
-(common.LENS_ON_ADOBE = set()), so every image uses the full frame unless a target is exported lens ON. Sharpening / CA / colour-NR differences are suppressed by the 1-px blur + edge mask in data.load and
+and the target differ in lens profile state. With references and targets exported with LensProfileEnable/Sharpness/
+AutoLateralCA/ColorNoiseReduction = 0 (common.CORR_ZERO, common.LENS_ON_ADOBE = set()) nothing is masked and every
+image uses the full frame. Sharpening / CA / colour-NR differences are suppressed by the 1-px blur + edge mask in data.load and
 by the box-downsampling in prep_targets.py; the per-image settings are recorded under "photo_settings"."""
 import common, sys, json, numpy as np
 from color import srgb_enc, srgb_to_lab, de2000, ADOBE2SRGB, adobe_dec
@@ -58,7 +60,10 @@ def main(argv=None):
             sys.exit("--from-xmp 에 크리에이티브 프로필 .xmp 경로를 지정하세요")
         if W_HALD is not None:
             sys.exit("--from-xmp 와 --with-photos 는 함께 사용할 수 없습니다")
-        G_base, xmp_meta = xmp_profile.load_xmp_profile_as_srgb33(XMP_PATH, target_n=N)
+        try:
+            G_base, xmp_meta = xmp_profile.load_xmp_profile_as_srgb33(XMP_PATH, target_n=N)
+        except (OSError, ValueError) as exc:
+            sys.exit(f"XMP 임포트 거부: {exc}")
         res = {
             "mode": "xmp_rgbtable",
             "grid_vs_identity_meanabs_8bit": xmp_meta["grid_vs_identity_meanabs_8bit"],
@@ -78,9 +83,12 @@ def main(argv=None):
             a = tifffile.imread(path).astype(float).reshape(-1, 3) / 65535
             return srgb_enc(np.clip(adobe_dec(a) @ ADOBE2SRGB.T, 0, 1))
 
-        for p in (common.HALD_ADOBE, common.HALD_TARGET):
-            if not p.exists():
-                sys.exit(f"{p.name} 없음 -> README 의 'Hald 내보내기' 절차를 따르세요")
+        if not common.HALD_ADOBE.exists():
+            sys.exit(f"{common.HALD_ADOBE.name} 없음 -> Lightroom/ACR 에서 {common.HALD_IDENTITY.name} 를 프리셋 없이 "
+                     "16-bit Adobe RGB TIFF 로 한 번 내보내 template/ 에 두세요 (template/README.md 'Hald 내보내기'). "
+                     "crs:RGBTable 크리에이티브 프로필이라면 build_T.py --from-xmp=<PROFILE.xmp> 를 쓰면 Hald 가 필요 없습니다.")
+        if not common.HALD_TARGET.exists():
+            sys.exit(f"{common.HALD_TARGET.name} 없음 -> {common.HALD_IDENTITY.name} 에 새 프리셋을 적용해 같은 조건으로 내보내세요")
         hin, hout = hald_srgb(common.HALD_ADOBE), hald_srgb(common.HALD_TARGET)
         if hin.shape != hout.shape:
             sys.exit(f"Hald 크기 불일치 {hin.shape} vs {hout.shape}")

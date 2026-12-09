@@ -18,21 +18,26 @@ description: >-
 
 ## 2. 필수 출력 규격 (카메라 등록 호환 계약)
 
-Track A 앱(`CanonBetterPictureStyle.exe`) 및 `camera-register/_scripts/register_pf3_cli.py` 가 통과하려면 아래 조건을 모두 만족해야 합니다.
+Track A 앱(`BetterPictureStyle.exe`) 및 `camera-register/_scripts/register_pf3_cli.py` 가 통과하려면 아래 조건을 모두 만족해야 합니다.
 
 1. **정확한 파일 크기**: **`434,511` bytes** (`common.PF3_LUT_SIZE`)
 2. **Canon PF3 헤더**: 바이트 오프셋 `4..7` == `b"PSP"`
-3. **33³ LUT 테이블 저장**: 검증된 `434,511`-byte 베이스 템플릿 `template/_work/ref_pf3/PSE_Standard.pf3` (또는 `standard.pf3`) 를 복사해 `0x40001070` / `0x40001071` 두 33³ 12-bit 테이블(`(12, 3, 33)`)에 채널별 단조 LUT 를 기록합니다.
+3. **33³ LUT 테이블 저장**: `434,511`-byte 베이스 템플릿(`common.resolve_base_pf3()`: 사용자가 Picture Style Editor 에서 저장한 `template/_work/ref_pf3/PSE_Standard.pf3` 우선, 없으면 설치된 `EdsCFParse.dll` 로 생성 · 재검증하는 `template/_work/ref_pf3/runtime_Standard.pf3`)의 `0x40001070` / `0x40001071` 두 33³ 12-bit 테이블(`(12, 3, 33)`)에 채널별 단조 LUT 를 기록합니다.
    * 제작 스크립트 위치: `template/_work/scripts/` (`build_T.py`, `build_lut.py`, `build_pf3.py`, `pf3io.py`, `lutfit.py`, `xmp_profile.py`)
    * Canon 엔진 래퍼: `template/_work/vendor/canon_engine.py` *(참고: `0x00000115` 32바이트 기본 파라미터는 offset `0` = `contrast`, offset `4` = `sharp_strength`)*
-   * Canon DLL 경로: `CANON_PSE_DIR` 환경변수 우선, 미설정 시 자동 탐색(Canon 바이너리 비재배포)
+   * Canon DLL 경로: `CANON_PSE_DIR` 환경변수 우선, 미설정 시 자동 탐색(사용자 PC 에 설치된 Canon 소프트웨어 사용)
 4. **스타일 이름**: ASCII 영문 · 숫자 중심의 짧은 이름(**최대 31자**).
-5. **출처 비공개 원칙**: 픽스 이름(PF3 내부 스타일명 · 파일명 · 폴더명), README/리포트/매니페스트 문서, 주석, 안내 문구 어디에도 특정 상용 프리셋 팩(예: `RNI`, `RNI Films`, `RNI All Films` 등) 출처 언급을 넣지 않습니다.
+5. **이름 규칙**: 픽스 이름(PF3 내부 스타일명 · 파일명 · 폴더명), README/리포트/매니페스트 문서, 주석, 안내 문구에는 사용자가 정한 스타일 이름만 쓰고, 특정 상용 프리셋 팩의 이름이나 출처는 넣지 않습니다.
 
 ## 3. 제작 입력 경로 및 파이프라인 실행
 
 작업 디렉터리: `template/_work/scripts`
 파이썬: `..\.venv\Scripts\python.exe`
+
+### 기준 데이터 (두 경로 공통)
+1. 기본 기준 세트가 준비되어 있습니다: 기준 사진 2장(`template/01_flowers.CR3`, `template/02_sky_tree.CR3`)과 사이드카, `template/_work/renders/` 렌더 6장, `template/_work/cache/aligned/` 정합 캐시 4개, 기준 Hald `template/HaldCLUT_AdobeStandard.tif`. 기준 사진의 `<ID>_AdobeStandard.tif`(Release 에셋)와 `<ID>_AdobeStandard.CR3`(사본)는 저장소 루트 `setup.ps1` 이 복원합니다.
+2. `check_env.py` 로 준비 상태 확인 (`TODO` 항목이 다음 할 일)
+3. *(선택)* 사용자가 직접 촬영한 Canon RAW(`.CR3`/`.CR2`)를 `template/` 에 추가하거나 기준 사진을 교체하면 자동 탐색됩니다. 새 RAW 는 Adobe Standard · 프리셋 없음 · 렌즈교정/샤프닝/색수차/색노이즈 = 0 · 16-bit Adobe RGB TIFF 로 내보내 `template/<ID>_AdobeStandard.tif` 로 저장한 뒤 `render_bases.py` → `prep_targets.py adobe` → `register.py adobe` 실행 (결과는 룩과 무관하게 재사용)
 
 ### 경로 A — 표준 Lightroom TIFF + Hald 입력
 1. `check_env.py` → `validate_tiffs.py` 실행 (FAIL 있으면 중단 후 원인 보고)
@@ -63,7 +68,7 @@ cd template\_work\scripts
 
 ## 5. 카메라 등록 안내 기준 (완료 보고 시 포함)
 
-* **기본 권장 경로 (Track A 앱)**: 완성된 `434,511` B `.pf3` 파일을 일반 사용자용 단일 EXE 앱(`CanonBetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 안내합니다.
+* **기본 권장 경로 (Track A 앱)**: 완성된 `434,511` B `.pf3` 파일을 일반 사용자용 단일 EXE 앱(`BetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 안내합니다.
 * **보조 경로 (저장소 내 기존 도구 `camera-register/`)**:
   * 검증 완료 기종(예: EOS R7): EOS Utility 3 실행 → `camera-register/2. PF3 파일 등록 실행 (...).bat` 에 `.pf3` 드래그 앤 드롭 → EOS Utility 3 에서 등록(OK).
   * 미검증 바디(예: EOS R50 V 등): 최초 1회 등록 전 반드시 `camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat` 로 쓰기 차단 관찰을 먼저 수행.

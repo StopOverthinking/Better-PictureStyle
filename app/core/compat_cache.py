@@ -26,8 +26,8 @@ from typing import Callable, Optional
 
 RULE_VERSION = 1
 
-APP_DIR_NAME = "CanonBetterPictureStyle"
-ENV_APP_DATA_DIR = "CBPS_APP_DATA_DIR"
+APP_DIR_NAME = "BetterPictureStyle"
+ENV_APP_DATA_DIR = "BPS_APP_DATA_DIR"
 CACHE_FILE_NAME = "compat_cache.json"
 MAX_ENTRIES = 64
 MAX_KEY_CHARS = 64

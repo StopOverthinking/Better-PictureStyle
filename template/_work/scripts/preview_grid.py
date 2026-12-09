@@ -23,8 +23,9 @@ def heat(de, vmax=10):
     return (np.stack([r, g, b], -1) * 255).astype(np.uint8)
 
 u8 = lambda a: (np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)
+IMGS = common.require_baseline("preview_grid.py", BASE)
 TH = 300; rows = []; st = {}
-for img in common.IMAGES:
+for img in IMGS:
     d = data.load(img, BASE, blur=0, need_target=False); v = d["valid"]
     pred = apply_lut_tetra(LUT, d["dpp"]); tgt = d["yT"]
     tiles = [u8(d["dpp"]), u8(pred)]; labels = [f"Canon {BASE} (DPP4Lib)", "LUT 예측"]
@@ -33,7 +34,7 @@ for img in common.IMAGES:
         hm = heat(de); hm[~v] = (hm[~v] * 0.25).astype(np.uint8)
         st[img] = {"canon_vs_target_dE": round(float(de0[v].mean()), 2), "lut_vs_target_dE": round(float(de[v].mean()), 2)}
         tiles = [tiles[0], u8(tgt), tiles[1], hm]
-        labels = [labels[0], "목표 보정본 (<ID>.tif)", f"LUT 예측  ΔE {st[img]['lut_vs_target_dE']:.2f}", "ΔE2000 히트맵 (0..10)"]
+        labels = [labels[0], f"목표 보정본 ({img}.tif)", f"LUT 예측  ΔE {st[img]['lut_vs_target_dE']:.2f}", "ΔE2000 히트맵 (0..10)"]
     ims = []
     for t, lab_ in zip(tiles, labels):
         im = Image.fromarray(t); sc = TH / max(im.size); im = im.resize((int(im.width * sc), int(im.height * sc)), Image.LANCZOS)
@@ -44,6 +45,7 @@ for img in common.IMAGES:
     rows.append(row)
 sheet = Image.new("RGB", (max(r.width for r in rows), sum(r.height for r in rows)), "white"); y = 0
 for r in rows: sheet.paste(r, (0, y)); y += r.height
+common.REPORTS.mkdir(exist_ok=True)
 sheet.save(common.REPORTS / "preview_grid.png")
 json.dump(st, open(common.REPORTS / "preview_stats.json", "w"), indent=1)
 print(json.dumps(st, indent=1), "\n->", common.REPORTS / "preview_grid.png")

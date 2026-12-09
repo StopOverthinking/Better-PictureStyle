@@ -18,8 +18,10 @@ from canon_style_studio import CanonStyleStudioQt, ExportDialog, app_stylesheet
 from camera_install.ui import CameraInstallDialog
 
 
-RAW=Path(r"C:\Users\Filipe\Documents\canon rp\IMG_2748.CR3")
 HERE=Path(__file__).resolve().parent
+# Optional portrait RAW for the filmstrip check; the step is skipped when it is not available.
+_SMOKE_RAW=os.environ.get("CANON_STYLE_STUDIO_SMOKE_RAW","").strip()
+RAW=Path(_SMOKE_RAW) if _SMOKE_RAW else HERE/"smoke_portrait.CR3"
 
 
 def structure_correlation(reference,candidate):

@@ -16,7 +16,7 @@ from __future__ import annotations
 # 앱 제목 · 단계 표시
 # ---------------------------------------------------------------------------
 APP = {
-    "title": "Canon Better Picture Style",
+    "title": "Better Picture Style",
     "subtitle": "",
     "loading": "준비 중입니다. 잠시만 기다려 주세요.",
     "button_next": "다음",

@@ -1,15 +1,18 @@
 """Step 6: write PF3 files from cache/lut_table33.npy  ->  pf3/<NAME>_LUT.pf3  (+ pf3/<NAME>_Native.pf3 with --native)
 
 LUT PF3 (camera-registration format, exactly 434,511 B):
-  template ref_pf3/PSE_Standard.pf3, 0x114 = base style id of the M fit (Standard = 0x81),
-  0x115 contrast/saturation/colour-tone 0 (template sharpness kept),
-  0x40001070 / 0x40001071 = LUT ∘ template tables (12-bit 33^3, own-channel monotone).
+  base template common.resolve_base_pf3(): ref_pf3/PSE_Standard.pf3 if the user saved one from Picture Style Editor,
+  else ref_pf3/runtime_Standard.pf3 generated locally by the installed EdsCFParse.dll (identity 33^3 tables),
+  0x114 = base style id of the M fit (Standard = 0x81),
+  0x115 contrast/saturation/colour-tone 0; sharpness from the base, or --sharpness=S:F:T (default 2:2:3) when the
+  base carries none (runtime base),
+  0x40001070 / 0x40001071 = LUT ∘ base tables (12-bit 33^3, own-channel monotone).
 Native PF3 (optional, size differs -> register via EOS Utility directly): PSE native records
   (tone curve 9 pts + 6 axes + <=12 specific colours) distilled from the LUT + emulator-baked tables.
   Needs reports/native_calibration.json (native_calib.py, preset-independent).
 Integrity: Canon EdsCFParse read-back of every property, inspect_pf3, validate_canon_table x2, 0x70 read-back,
 base id, PSP header, size, monotonicity, SHA256 x2.  Report: reports/pf3_build.json
-Options: --name NAME (default env PF3_STYLE_NAME / common.STYLE_NAME)  --native"""
+Options: --name NAME (default env PF3_STYLE_NAME / common.STYLE_NAME)  --native  --sharpness=S:F:T"""
 import common, sys, json, time, itertools
 import numpy as np
 from scipy.optimize import least_squares
@@ -29,11 +32,24 @@ def tick(*a): print(f"[{time.time() - t0:7.1f}s]", *a, flush=True)
 LB_JSON = REP / "lut_build.json"
 BASE = json.load(open(LB_JSON))["config"]["base"] if LB_JSON.exists() else "Standard"
 BASE_ID = E.PICTURE_STYLE_IDS[BASE]
+if not common.LUT_PATH.exists(): sys.exit(f"{common.LUT_PATH.name} 없음 -> 먼저 build_lut.py 실행")
 G2 = np.load(common.LUT_PATH)
+SHARP = tuple(int(v) for v in (opt.get("--sharpness") or "2:2:3").split(":"))
+if len(SHARP) != 3: sys.exit("--sharpness 는 강도:세밀도:임계값 형식입니다 (예: 2:2:3)")
 log = {"name": NAME, "base": BASE, "base_id": hex(BASE_ID), "lut": str(common.LUT_PATH.relative_to(W)), "lut_mono": PM.mono_count(G2)}
 
 # ================================================================== PF3 serialisation
-tmpl = read_all(common.BASE_PF3)
+try:
+    BASE_PF3 = common.resolve_base_pf3()
+except Exception as ex:
+    sys.exit(f"베이스 PF3 준비 실패: {ex}")
+log["base_template"] = {"path": str(BASE_PF3.relative_to(W)), "source": "user" if BASE_PF3 == common.USER_BASE_PF3 else "runtime-generated",
+                        "sha256": sha256(BASE_PF3)}
+tick("base template", log["base_template"])
+tmpl = read_all(BASE_PF3)
+_bs = E.parse_basic_0115(tmpl[0x115])
+SHARP_OVERRIDE = not any(_bs[k] for k in ("sharp_strength", "fineness", "threshold"))
+log["sharpness"] = dict(zip(("sharp_strength", "fineness", "threshold"), SHARP)) if SHARP_OVERRIDE else "base"
 t70b, t71b = table_to_array(tmpl[0x40001070]), table_to_array(tmpl[0x40001071])
 COMPOSE_PROJ = {}
 def compose_tables(G, tag=""):
@@ -49,7 +65,7 @@ def compose_tables(G, tag=""):
 def make(name, G, native=None):
     import native_model as nm
     p = dict(tmpl); p[0x40001002] = title_bytes(name); p[0x114] = int(BASE_ID).to_bytes(4, "little")
-    p[0x115] = E.modify_basic_0115(tmpl[0x115], 0, 0, 0)            # contrast/sat/colour-tone 0; sharpness kept
+    p[0x115] = E.modify_basic_0115(tmpl[0x115], 0, 0, 0, SHARP_OVERRIDE, *SHARP)   # contrast/sat/colour-tone 0
     p[0x40001070], p[0x40001071] = compose_tables(G, name + ':')
     if native:
         p[0x40001065] = nm.build_curve(native["curve"])
@@ -90,7 +106,8 @@ if "--native" in opt:
     rng = np.random.default_rng(77)
     CURVE_X = [0, 32, 64, 96, 128, 160, 192, 224, 255]; N_PER = 6000; G9 = grid(9).reshape(-1, 3)
     pool = {}
-    for img in common.IMAGES:
+    IMGS = common.require_baseline("build_pf3.py --native", BASE, min_n=2)
+    for img in IMGS:
         d = data.load(img, BASE, need_target=False)
         pool[img] = d["x"].reshape(-1, 3)[rng.choice(np.flatnonzero(d["valid"].ravel()), N_PER, replace=False)]
 
@@ -170,19 +187,19 @@ if "--native" in opt:
 
     K = 12; RHOS = [0.003, 0.01, 0.03, 0.1]; cv = {}
     for rho in RHOS:
-        errs = [holdout_err(fit_full([i for i in common.IMAGES if i != h], K, rho), h) for h in common.IMAGES]
+        errs = [holdout_err(fit_full([i for i in IMGS if i != h], K, rho), h) for h in IMGS]
         cv[str(rho)] = {"per_img": [round(e, 3) for e in errs], "mean": round(float(np.mean(errs)), 3)}; tick("native rho", rho, cv[str(rho)])
     rho = min(RHOS, key=lambda r: cv[str(r)]["mean"])
     TRIALS = []; NAT = None
     for kf in (14, 16, 18, 20):
-        RESOLVE_LOG.clear(); cand = fit_full(common.IMAGES, kf, rho, resolve=True)
+        RESOLVE_LOG.clear(); cand = fit_full(IMGS, kf, rho, resolve=True)
         TRIALS.append({"k_candidates": kf, "n_after_resolve": len(cand["specific"]), "conflicts": len(conflict_pairs(cand["specific"])), "resolve": list(RESOLVE_LOG)})
         tick("native trial", TRIALS[-1])
         if len(cand["specific"]) >= 10 and not conflict_pairs(cand["specific"]): NAT = cand; break
     if NAT is None: NAT = cand
     if len(NAT["specific"]) > 12:
         keep = sorted(NAT["specific"], key=lambda e: -np.hypot(e["adj"][0] / 30, e["adj"][1] / 60))[:12]
-        cs = [tuple(e["center"]) for e in keep]; X_, labY_, w_ = make_set(common.IMAGES)
+        cs = [tuple(e["center"]) for e in keep]; X_, labY_, w_ = make_set(IMGS)
         p1_ = np.r_[[b for _, b in NAT["curve"]], np.array(NAT["axes"])[:, :2].ravel()]
         lb_ = np.r_[LB, np.tile([-30, -60], 12)]; ub_ = np.r_[UB, np.tile([30, 60], 12)]
         pp = least_squares(resid, np.r_[p1_, np.array([e["adj"][:2] for e in keep]).ravel()], args=(cs, X_, labY_, w_, rho), bounds=(lb_, ub_), diff_step=1e-3, max_nfev=20).x
@@ -193,12 +210,13 @@ if "--native" in opt:
                          "curve": [(int(a), int(b)) for a, b in NAT["curve"]], "axes": [tuple(int(v) for v in a) for a in NAT["axes"]],
                          "specific": [{q: tuple(int(v) for v in e[q]) for q in ("center", "lo", "hi", "adj")} for e in NAT["specific"]],
                          "conflicting_pairs": len(conflict_pairs(NAT["specific"])),
-                         "native_vs_lut_dE_mean": {i: round(holdout_err(NAT, i), 3) for i in common.IMAGES}}
+                         "native_vs_lut_dE_mean": {i: round(holdout_err(NAT, i), 3) for i in IMGS}}
     np.save(common.CACHE / "native_table33.npy", NATG)
     log["pf3"]["Native"] = make(f"{NAME}_Native", NATG, NAT)
     tick("Native", json.dumps(log["pf3"]["Native"]))
 
 log["compose_monotone_projection"] = COMPOSE_PROJ
+REP.mkdir(exist_ok=True)
 json.dump(log, open(REP / "pf3_build.json", "w"), indent=1, default=str)
 bad = [k for k, r in log["pf3"].items() if not r["all_checks_pass"]]
 tick("FAILED checks: " + ",".join(bad) if bad else "all PF3 integrity checks pass")

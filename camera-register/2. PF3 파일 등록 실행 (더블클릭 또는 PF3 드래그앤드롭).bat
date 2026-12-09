@@ -5,7 +5,7 @@ set "PYTHONUTF8=1"
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUNBUFFERED=1"
 
-set "VENV_PY=C:\Users\trudy\Documents\Codex\2026-10-14\new-chat\work\canon-style-studio\.venv\Scripts\python.exe"
+set "VENV_PY=%~dp0..\studio\.venv\Scripts\python.exe"
 set "CLI_SCRIPT=%~dp0_scripts\register_pf3_cli.py"
 
 if not exist "%VENV_PY%" goto :no_venv

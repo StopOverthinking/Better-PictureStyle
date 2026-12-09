@@ -1,51 +1,104 @@
-"""Shared paths / naming for the PF3 fix template.
+"""Shared paths / naming for the PF3 template.
+
+The template ships with a 2-photo baseline set (01_flowers, 02_sky_tree: RAW + sidecars, DPP4Lib renders and aligned
+Adobe Standard caches, plus HaldCLUT_AdobeStandard.tif). Every Canon RAW in the template root becomes one image <ID>
+(= file name without extension) through discover_images(): nothing is hard-coded, so users may add their own RAWs next to
+the baseline pair or replace it (2+ images enable the leave-one-out check in build_lut.py).
 
 Naming (template root = _work/..):
-  <ID>.CR3                          original raw (never modified; apply the new preset to this)  -> raw()
-  <ID>.xmp                          base Lightroom sidecar of <ID>.CR3 (user-made): lens profile / sharpening /
-                                    lateral CA / colour NR all 0 (CORR_ZERO). Keep it; Lightroom rewrites it when the
-                                    preset is applied - that is fine as long as the four CORR_KEYS stay 0.  -> xmp_base()
-  <ID>_AdobeStandard.CR3/.tif/.xmp  Adobe Standard reference, no preset (never modified)        -> cr3_adobe()/tif_adobe()/xmp_adobe()
-  <ID>.tif (+ .acr opt.)            NEW preset target export (user adds), CORR_KEYS must be 0   -> tif_target()
-  HaldCLUT_Identity.png             pure identity Hald (input for Lightroom)                   -> HALD_IDENTITY
-  HaldCLUT_AdobeStandard.tif        Adobe (no preset) Hald export                              -> HALD_ADOBE
-  HaldCLUT_Identity.tif             NEW preset Hald export (user adds)                         -> HALD_TARGET
+  <ID>.CR3 | <ID>.CR2               Canon RAW: bundled baseline or user-added (never modified)    -> raw()
+  <ID>.xmp                          Lightroom sidecar of <ID>.<raw>: lens profile / sharpening /
+                                    lateral CA / colour NR all 0 (CORR_ZERO)                      -> xmp_base()
+  <ID>_AdobeStandard.tif            Adobe Standard reference export of <ID> (no preset, CORR_ZERO) -> tif_adobe()
+                                    (baseline pair: release asset restored by setup.ps1)
+  <ID>_AdobeStandard.xmp            optional sidecar of the reference (used when the TIFF has no develop XMP)
+  <ID>.tif (+ .acr opt.)            NEW preset target export (per look), CORR_KEYS must be 0     -> tif_target()
+  HaldCLUT_Identity.png             pure identity Hald (Level 8, input for Lightroom)              -> HALD_IDENTITY
+  HaldCLUT_AdobeStandard.tif        identity Hald exported from Lightroom/ACR without preset (bundled) -> HALD_ADOBE
+  HaldCLUT_Identity.tif             identity Hald exported with the NEW preset (per look)          -> HALD_TARGET
 
-<ID> (scene): 01_flowers (multi-colour flowers), 02_sky_tree (sky/tree/grass, portrait),
-              03_backlight (backlit pavilion silhouette, portrait), 04_portrait (seaside person, skin/sea)
+PF3 base template (434,511 B): ref_pf3/PSE_Standard.pf3 when the user saved one from their own Picture Style Editor,
+otherwise ref_pf3/runtime_Standard.pf3, generated locally through the installed EdsCFParse.dll (resolve_base_pf3).
 
 Scripts never write outside _work (pack.py is the only exception: ROOT/<STYLE>_PF3_Pack)."""
-import os, sys
+import os, sys, struct
 sys.dont_write_bytecode = True
 WORK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 os.environ.setdefault("CANON_STYLE_STUDIO_PORTABLE_ROOT", os.path.join(WORK, "studio_root"))
 sys.path.insert(0, os.path.join(WORK, "vendor"))
+from functools import lru_cache as _lru_cache
 from pathlib import Path
 
 WORK = Path(WORK); ROOT = WORK.parent
-IMAGES = ["01_flowers", "02_sky_tree", "03_backlight", "04_portrait"]
-PORTRAIT = {"02_sky_tree", "03_backlight"}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Image discovery: every Canon RAW in the template root (reference copies named *_AdobeStandard.* are skipped).
+RAW_SUFFIXES = (".cr3", ".cr2")
+REF_TAG = "_AdobeStandard"
+# Bundled baseline photos (tracked RAW + sidecars, renders/<ID>_*.png, cache/aligned/<ID>_adobe*.npy; the large
+# <ID>_AdobeStandard.tif references are release assets listed in release_assets_sha256.json). Informational only:
+# discovery below treats them like any other RAW, so they can be complemented or replaced by the user's own photos.
+BASELINE_IDS = ("01_flowers", "02_sky_tree")
+
+
+def discover_images(root=None):
+    """Sorted <ID> list of the Canon RAW files (*.CR3 / *.CR2) in `root` (default: template root)."""
+    root = Path(root) if root is not None else ROOT
+    if not root.is_dir():
+        return []
+    ids = []
+    for p in sorted(root.iterdir(), key=lambda q: q.name.lower()):
+        if not p.is_file() or p.suffix.lower() not in RAW_SUFFIXES:
+            continue
+        if p.stem.lower().endswith(REF_TAG.lower()) or p.stem in ids:
+            continue
+        ids.append(p.stem)
+    return ids
+
+
+IMAGES = discover_images()
+
+ONBOARDING = """template/ 에 Canon RAW 를 두고 기준 데이터를 준비하세요 (최초 1회, 룩과 무관하게 재사용).
+  기본 기준 사진 2장(01_flowers, 02_sky_tree)은 RAW · 사이드카 · 렌더 · 정합 캐시까지 저장소에 함께 들어 있습니다
+  (git 으로 복원 후 setup.ps1 실행). 아래는 직접 촬영한 RAW 를 추가하거나 기준 사진을 바꿀 때의 절차입니다.
+  1) Canon RAW(.CR3 / .CR2)를 template/ 에 둡니다. 파일명(확장자 제외)이 <ID> 가 됩니다.
+     다양한 색 · 하늘/녹지 · 명암 대비가 고루 담기도록 고르고, 파일명은 ASCII 를 권장합니다.
+  2) Lightroom Classic / ACR 에서 각 RAW 를 Adobe Standard 프로필, 프리셋 없음,
+     렌즈교정 · 선명하게 하기 · 색수차 제거 · 색상 노이즈 감소 = 0 으로 두고
+     16-bit · Adobe RGB (1998) · 무압축 · 크롭/회전 없음 TIFF 로 내보내 <ID>_AdobeStandard.tif 로 저장합니다.
+  3) (Hald 경로) HaldCLUT_AdobeStandard.tif 가 없으면 HaldCLUT_Identity.png 를 같은 조건 · 프리셋 없음으로 내보내 저장합니다.
+  4) template/_work/scripts 에서:  render_bases.py  ->  prep_targets.py adobe  ->  register.py adobe
+이후 룩마다 Lightroom 경로(<ID>.tif + HaldCLUT_Identity.tif) 또는 build_T.py --from-xmp=<PROFILE.xmp> 로 진행합니다."""
+
+
+def require_images(purpose="", min_n=1):
+    """Exit with the onboarding guide when fewer than `min_n` RAW images are available."""
+    if len(IMAGES) >= min_n:
+        return IMAGES
+    head = f"{purpose}: " if purpose else ""
+    need = f"Canon RAW {min_n}장 이상이 필요합니다 (현재 {len(IMAGES)}장)."
+    sys.exit(f"{head}{need}\n\n{ONBOARDING}")
+
+
 # Lightroom "detail/optics" settings that must NOT differ between the target photos and the look:
 #   lens profile (vignetting/distortion), sharpening, lateral CA removal, colour noise reduction.
 CORR_KEYS = ("LensProfileEnable", "Sharpness", "AutoLateralCA", "ColorNoiseReduction")
-CORR_ZERO = {k: "0" for k in CORR_KEYS}                       # base <ID>.xmp and every new target export
+CORR_ZERO = {k: "0" for k in CORR_KEYS}                       # base <ID>.xmp, references and every target export
 CORR_LR_DEFAULT = {"LensProfileEnable": "1", "Sharpness": "40", "AutoLateralCA": "1", "ColorNoiseReduction": "25"}
 
-# Adobe-Standard reference TIFFs whose PIXELS were rendered with the lens profile ON.
-# Since 2026-12-08 (23:21-23:22 re-export) ALL FOUR references are LensProfileEnable=0 / Sharpness=0 / AutoLateralCA=0 /
-# ColorNoiseReduction=0 (CORR_ZERO, CameraProfile=Adobe Standard; verified in the embedded TIFF XMP and the sidecars) and
-# cache/aligned/<ID>_adobe*.npy were regenerated from them -> empty set:
-#   * build_lut.py (M fit, Canon -> AdobeStd) uses the full frame                              (data.load -> valid_M)
-#   * build_T.py   (photo pairs AdobeStd -> target) masks r < LENS_ON_RMAX only if a target is
-#     exported with the lens profile ON (Adobe/target lens states differ)                     (data.load -> valid_T)
+# Adobe-Standard references whose PIXELS were rendered with the lens profile ON. References are exported lens OFF
+# (CORR_ZERO), so the set is empty and the M fit / photo pairs use the full frame:
+#   * build_lut.py (M fit, Canon -> AdobeStd) masks r < LENS_ON_RMAX only for <ID>s listed here   (data.load -> valid_M)
+#   * build_T.py   (photo pairs AdobeStd -> target) masks r < LENS_ON_RMAX where Adobe/target lens states differ
 # Kept explicit (not derived from metadata) because it must describe the pixels in the aligned cache. check_env.py
-# compares it with adobe_lens_detected(); if a reference is ever re-exported with LensProfileEnable=1, add its <ID>
+# compares it with adobe_lens_detected(); if a reference is exported with LensProfileEnable=1, add its <ID>
 # here and run  prep_targets.py adobe --force && register.py adobe --force
 LENS_ON_ADOBE = set()
 LENS_ON_RMAX = 0.62
 
 # PF3 title (ASCII, <= 31 chars). Override per run:  set PF3_STYLE_NAME=MyFilm_v1
 STYLE_NAME = os.environ.get("PF3_STYLE_NAME", "NewStyle")
+
 
 def discover_pse_dir() -> Path:
     """Resolve Canon Picture Style Editor directory via env var -> canon_runtime -> Program Files default."""
@@ -90,34 +143,162 @@ def discover_register_cli() -> Path | None:
 
 PSE_DIR = discover_pse_dir()
 EDS_DLL = discover_eds_dll(PSE_DIR)
-BASE_PF3 = WORK / "ref_pf3" / "PSE_Standard.pf3"      # 434,511 B Canon Standard (0x81) template
 PF3_LUT_SIZE = 434_511
 
+# ---------------------------------------------------------------------------------------------------------------
+# PF3 base template. A Standard base saved from the user's own Picture Style Editor is used as-is when present;
+# otherwise a Standard base with identity 33^3 tables is serialised locally by the installed EdsCFParse.dll
+# (canon_engine.create_generated_base_pf3) and re-validated on every use.
+REF_PF3_DIR = WORK / "ref_pf3"
+USER_BASE_PF3 = REF_PF3_DIR / "PSE_Standard.pf3"
+RUNTIME_BASE_PF3 = REF_PF3_DIR / "runtime_Standard.pf3"
+BASE_STYLE = "Standard"
+
+
+def resolve_base_pf3(create=True, dll=None):
+    """Path of the 434,511 B base template: user base if present, else the locally generated runtime base.
+    create=False only reports the path that would be used (no DLL call, nothing written)."""
+    if USER_BASE_PF3.is_file():
+        return USER_BASE_PF3
+    if not create:
+        return RUNTIME_BASE_PF3
+    import canon_engine as E
+    dll = Path(dll) if dll is not None else EDS_DLL
+    if not dll.is_file():
+        raise FileNotFoundError(f"EdsCFParse.dll 없음: {dll}  (Canon Picture Style Editor 설치 또는 CANON_PSE_DIR 지정)")
+    if RUNTIME_BASE_PF3.is_file() and RUNTIME_BASE_PF3.stat().st_size == PF3_LUT_SIZE:
+        try:
+            E.validate_generated_base_pf3(dll, RUNTIME_BASE_PF3, BASE_STYLE)
+            return RUNTIME_BASE_PF3
+        except Exception:
+            pass
+    E.create_generated_base_pf3(dll, RUNTIME_BASE_PF3, BASE_STYLE)
+    E.validate_generated_base_pf3(dll, RUNTIME_BASE_PF3, BASE_STYLE)
+    return RUNTIME_BASE_PF3
+
+
 CACHE = WORK / "cache"; RENDERS = WORK / "renders"; REPORTS = WORK / "reports"; PF3_DIR = WORK / "pf3"; LOGS = WORK / "logs"
+ALIGNED = CACHE / "aligned"
 T_PATH = CACHE / "G_T33.npy"             # T: AdobeStd -> target (33^3, sRGB-encoded domain)   (build_T.py)
 LUT_PATH = CACHE / "lut_table33.npy"     # final 33^3 12-bit monotone LUT (Canon base -> target) (build_lut.py)
 
 HALD_IDENTITY = ROOT / "HaldCLUT_Identity.png"         # pure identity Hald (Lightroom input)
-HALD_ADOBE = ROOT / "HaldCLUT_AdobeStandard.tif"       # Adobe Standard, no preset
-HALD_TARGET = ROOT / "HaldCLUT_Identity.tif"           # NEW preset export (user adds)
+HALD_ADOBE = ROOT / "HaldCLUT_AdobeStandard.tif"       # identity Hald, user's Lightroom export without preset
+HALD_TARGET = ROOT / "HaldCLUT_Identity.tif"           # identity Hald, NEW preset export (per look)
 hald_identity_png, hald_adobe_tif, hald_target_tif = HALD_IDENTITY, HALD_ADOBE, HALD_TARGET
 
 
-def render_size(img):
-    """(W, H) of the DPP4Lib base renders / aligned caches."""
-    return (1080, 1620) if img in PORTRAIT else (1620, 1080)
-
-
-def raw(i): return ROOT / f"{i}.CR3"
+def raw(i):
+    """Existing RAW file of <ID> (.CR3 preferred, then .CR2); <ID>.CR3 if none exists yet."""
+    for suf in (".CR3", ".CR2", ".cr3", ".cr2"):
+        p = ROOT / f"{i}{suf}"
+        if p.is_file():
+            return p
+    return ROOT / f"{i}.CR3"
 def tif_target(i): return ROOT / f"{i}.tif"
-def xmp_base(i): return ROOT / f"{i}.xmp"          # base sidecar of <ID>.CR3 (CORR_ZERO); same file Lightroom updates
+def xmp_base(i): return ROOT / f"{i}.xmp"          # sidecar of <ID>.<raw> (CORR_ZERO); same file Lightroom updates
 xmp_target = xmp_base                               # the target's sidecar is that same <ID>.xmp
-def cr3_adobe(i): return ROOT / f"{i}_AdobeStandard.CR3"
-def tif_adobe(i): return ROOT / f"{i}_AdobeStandard.tif"
-def xmp_adobe(i): return ROOT / f"{i}_AdobeStandard.xmp"
+def tif_adobe(i): return ROOT / f"{i}{REF_TAG}.tif"
+def xmp_adobe(i): return ROOT / f"{i}{REF_TAG}.xmp"
+def render_png(i, style="Standard"): return RENDERS / f"{i}_{style}.png"
+def aligned_adobe(i): return ALIGNED / f"{i}_adobe.npy"
 
 
 TIFS = {"adobe": tif_adobe, "target": tif_target}   # cache kind -> source TIFF
+
+
+def baseline_missing(imgs=None, base="Standard"):
+    """{<ID>: [missing preset-independent baseline items]} for the DPP render and the aligned Adobe reference."""
+    out = {}
+    for i in (IMAGES if imgs is None else imgs):
+        miss = []
+        if not render_png(i, base).exists(): miss.append(f"renders/{i}_{base}.png -> render_bases.py {i}")
+        if not aligned_adobe(i).exists():
+            miss.append(f"cache/aligned/{i}_adobe.npy -> prep_targets.py adobe && register.py adobe"
+                        + ("" if tif_adobe(i).exists() else f" (먼저 {tif_adobe(i).name} 내보내기)"))
+        if miss: out[i] = miss
+    return out
+
+
+def require_baseline(purpose="", base="Standard", min_n=1):
+    """require_images() + exit with the list of missing renders / aligned references."""
+    imgs = require_images(purpose, min_n)
+    miss = baseline_missing(imgs, base)
+    if miss:
+        lines = "\n".join(f"  {i}: " + "; ".join(m) for i, m in miss.items())
+        sys.exit(f"{purpose + ': ' if purpose else ''}기준 데이터가 아직 준비되지 않았습니다.\n{lines}")
+    return imgs
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Render geometry. Long side RENDER_LONG inside a 1620x1080 (landscape) / 1080x1620 (portrait) box. Resolution order:
+# existing render PNG -> aligned cache -> Adobe reference TIFF aspect -> RAW orientation tag -> 3:2 landscape.
+RENDER_LONG, RENDER_SHORT = 1620, 1080
+
+
+def _tiff_ifd0_orientation(buf):
+    """EXIF Orientation (0x0112) from IFD0 of a TIFF byte buffer; None if absent/unreadable."""
+    try:
+        e = {b"II": "<", b"MM": ">"}.get(bytes(buf[:2]))
+        if e is None: return None
+        off = struct.unpack_from(e + "I", buf, 4)[0]
+        n = struct.unpack_from(e + "H", buf, off)[0]
+        for k in range(n):
+            ent = off + 2 + 12 * k
+            if struct.unpack_from(e + "H", buf, ent)[0] == 0x0112:
+                return struct.unpack_from(e + "H", buf, ent + 8)[0]
+    except struct.error:
+        return None
+    return None
+
+
+def raw_orientation(path):
+    """EXIF orientation of a Canon RAW: CR2 = TIFF IFD0, CR3 = TIFF block inside the CMT1 box. None if unknown."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(1 << 20)
+    except OSError:
+        return None
+    if head[:2] in (b"II", b"MM"):
+        return _tiff_ifd0_orientation(head)
+    k = head.find(b"CMT1")
+    return _tiff_ifd0_orientation(head[k + 4:]) if k >= 4 else None
+
+
+def _fit_box(w, h):
+    if w >= h:
+        W = RENDER_LONG; H = round(RENDER_LONG * h / w)
+        if H > RENDER_SHORT: H = RENDER_SHORT; W = round(RENDER_SHORT * w / h)
+    else:
+        H = RENDER_LONG; W = round(RENDER_LONG * w / h)
+        if W > RENDER_SHORT: W = RENDER_SHORT; H = round(RENDER_SHORT * h / w)
+    return int(W), int(H)
+
+
+@_lru_cache(maxsize=None)
+def render_size(img):
+    """(W, H) of the DPP4Lib base renders / aligned caches of <ID>."""
+    png = render_png(img)
+    if png.exists():
+        from PIL import Image
+        with Image.open(png) as im:
+            return tuple(im.size)
+    al = aligned_adobe(img)
+    if al.exists():
+        import numpy as np
+        h, w = np.load(al, mmap_mode="r").shape[:2]
+        return int(w), int(h)
+    tif = tif_adobe(img)
+    if tif.exists():
+        try:
+            import tifffile
+            with tifffile.TiffFile(tif) as t:
+                h, w = t.pages[0].shape[:2]
+            return _fit_box(w, h)
+        except Exception:
+            pass
+    portrait = raw_orientation(raw(img)) in (5, 6, 7, 8)
+    return (RENDER_SHORT, RENDER_LONG) if portrait else (RENDER_LONG, RENDER_SHORT)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -126,7 +307,6 @@ TIFS = {"adobe": tif_adobe, "target": tif_target}   # cache kind -> source TIFF
 # Lightroom "Save Metadata to File" on an exported TIFF replaces the develop settings with only
 # crs:AlreadyApplied/HasSettings/HasCrop -> fall back to the <ID>[_AdobeStandard].xmp sidecar in that case.
 import re as _re
-from functools import lru_cache as _lru_cache
 
 
 def parse_crs(text):
@@ -166,7 +346,7 @@ def crs(path): return parse_crs(xmp_text(path))
 def crs_settings(img, kind, keys=CORR_KEYS + ("CameraProfile",)):
     """Develop settings of an image: {key: (value|None, source)}; source = 'tif' | 'sidecar' | None.
     kind 'adobe' -> <ID>_AdobeStandard.tif then .xmp ; 'target' -> <ID>.tif then <ID>.xmp (the embedded XMP of the
-    exported TIFF describes its pixels, the sidecar only the CR3's *current* develop state)."""
+    exported TIFF describes its pixels, the sidecar only the RAW's *current* develop state)."""
     tif, side = (tif_adobe(img), xmp_adobe(img)) if kind == "adobe" else (tif_target(img), xmp_target(img))
     a, b = crs(tif), crs(side)
     return {k: (a[k], "tif") if k in a else (b[k], "sidecar") if k in b else (None, None) for k in keys}
@@ -177,10 +357,10 @@ def corr_violations(d, want=CORR_ZERO):
     return [f"{k}={d[k]}" for k in want if d.get(k) is not None and str(d[k]) != want[k]]
 
 
-def adobe_lens_detected():
+def adobe_lens_detected(imgs=None):
     """{img: True/False/None} lens profile state of the Adobe references from metadata (tif, else sidecar)."""
     out = {}
-    for i in IMAGES:
+    for i in (IMAGES if imgs is None else imgs):
         v = crs_settings(i, "adobe", ("LensProfileEnable",))["LensProfileEnable"][0]
         out[i] = None if v is None else v == "1"
     return out
