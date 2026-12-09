@@ -143,6 +143,7 @@ def run_register_mode(args: argparse.Namespace) -> int:
     run_dir.mkdir(parents=True, exist_ok=True)
     log_path = run_dir / "events.jsonl"
     done_event = threading.Event()
+    closing = threading.Event()
     outcome = {"status": "TIMEOUT", "detail": ""}
 
     def on_event(event: dict) -> None:
@@ -199,6 +200,14 @@ def run_register_mode(args: argparse.Namespace) -> int:
             outcome["status"] = "ERROR"
             outcome["detail"] = str(msg)
             done_event.set()
+        elif kind == "frida_error":
+            print(f"[Frida 오류] {event.get('error')}", flush=True)
+        elif kind == "detached" and not closing.is_set():
+            reason = str(event.get("reason", ""))
+            print(f"[오류] EOS Utility 3와의 연결이 끊어졌습니다 (reason={reason}).", flush=True)
+            outcome["status"] = "ERROR"
+            outcome["detail"] = f"detached: {reason}"
+            done_event.set()
 
     installer = EosRpInstaller(event_callback=on_event)
     try:
@@ -237,6 +246,7 @@ def run_register_mode(args: argparse.Namespace) -> int:
         print("\n[중단] 사용자가 취소했습니다. 안전하게 해제합니다.")
         outcome["status"] = "CANCELLED"
     finally:
+        closing.set()
         installer.close()
         print(f"[정리 완료] EOS Utility 3에서 안전하게 detach 되었습니다.")
         print(f"[로그 위치] {run_dir}")
@@ -289,7 +299,14 @@ def run_observe_mode(args: argparse.Namespace) -> int:
             print(f"[0x00000115 관찰] slot={event.get('slot')}, size={event.get('size')}B (무변경)")
         elif kind == "hook_error":
             print(f"[훅 오류 — fail-closed] {event.get('component')}: {event.get('error')}")
+        elif kind == "frida_error":
+            print(f"[Frida 오류] {event.get('error')}")
+        elif kind == "detached" and not closing.is_set():
+            print(f"[오류] EOS Utility 3와의 연결이 끊어졌습니다 (reason={event.get('reason')}).")
+            detached.set()
 
+    closing = threading.Event()
+    detached = threading.Event()
     installer = EosRpInstaller(
         event_callback=on_event,
         observe_only=True,
@@ -297,6 +314,7 @@ def run_observe_mode(args: argparse.Namespace) -> int:
     )
     device = frida.get_local_device()
     installer.device = device
+    exit_code = 0
 
     try:
         print("[대기 중] 실행 중인 EOS Utility 3.exe를 찾는 중...")
@@ -312,7 +330,14 @@ def run_observe_mode(args: argparse.Namespace) -> int:
             print("[실패] EOS Utility 3.exe가 실행되어 있지 않습니다. 먼저 [1. EOS Utility 3 직접 실행]을 열어 주세요.")
             return 1
 
-        installer._attach(target)
+        try:
+            installer._attach(target)
+        except Exception as exc:
+            # Observe-only (write blocking) not confirmed: the installer has
+            # already detached. Never print the "nothing is written" guidance.
+            print(f"[실패 / 안전 차단] 읽기 전용(쓰기 차단) 모드를 확인하지 못해 연결을 해제했습니다: {exc}")
+            print("  ▶ EOS Utility 3에서 [OK]를 누르지 마세요. 관찰을 진행하지 않고 종료합니다.")
+            return 1
         print(f"\n[관찰 시작] EOS Utility 3.exe (PID {target.pid})에 읽기 전용으로 연결되었습니다.")
         print("  ▶ EOS Utility 3에서 PF3 파일을 선택하고 [등록(OK)]을 눌러 보세요.")
         print("  ▶ 카메라로 전송되기 직전에 자동 차단되므로 카메라에는 아무것도 기록되지 않습니다.")
@@ -322,14 +347,20 @@ def run_observe_mode(args: argparse.Namespace) -> int:
         while time.monotonic() < deadline:
             if installer._failed.is_set():
                 print(f"[중단] {installer._hook_error}")
+                exit_code = 1
+                break
+            if detached.is_set():
+                print("[중단] 연결이 끊어져 관찰을 종료합니다.")
+                exit_code = 1
                 break
             time.sleep(0.25)
     except KeyboardInterrupt:
         print("\n[종료] 관찰 모드를 종료합니다.")
     finally:
+        closing.set()
         installer.close()
         print(f"[정리 완료] 안전하게 detach 되었습니다. 로그: {log_path}")
-    return 0
+    return exit_code
 
 
 def main() -> int:

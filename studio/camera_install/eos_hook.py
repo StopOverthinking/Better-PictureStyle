@@ -92,6 +92,7 @@ class EosRpInstaller:
         self._ready = threading.Event()
         self._stop = threading.Event()
         self._failed = threading.Event()
+        self._detached = threading.Event()
         self._hook_error = None
         self._lock = threading.RLock()
         self._report = None
@@ -219,10 +220,38 @@ class EosRpInstaller:
             self.armed = True
         self._emit(event)
 
+    def _on_detached(self, session, reason=None, *_):
+        # Frida session ended (EOS Utility exited/crashed, or our own detach).
+        # Drop the dead references so a later connect() can attach again.
+        # Our own detach (_release_session clears self.session first, close()
+        # sets _stop first) is not reported as a "detached" event.
+        external = self.session is session and not self._stop.is_set()
+        if self.session is session:
+            self.session = None
+            self.script = None
+            self.armed = False
+        if not external:
+            return
+        self._detached.set()
+        self._emit({"type": "detached", "reason": str(reason)})
+
+    def _release_session(self):
+        # Unload the agent and detach without setting _stop (unlike close()).
+        script, session = self.script, self.session
+        self.script = None
+        self.session = None
+        if script is not None:
+            try:script.unload()
+            except Exception:pass
+        if session is not None:
+            try:session.detach()
+            except Exception:pass
+
     def _attach(self, process):
         if self.session is not None:
             return
         session = self.device.attach(process.pid)
+        session.on("detached", lambda *args: self._on_detached(session, *args))
         script = session.create_script(self.agent_source)
         script.on("message", self._on_message)
         script.load()
@@ -231,12 +260,29 @@ class EosRpInstaller:
         self.pid = process.pid
         if self.observe_only:
             # Toggle before any PF3 compile so no acceptance mutation can occur.
+            # Fail closed: without a confirmed observeOnly === true the agent's
+            # default (armed workflow, writes not blocked) must not stay loaded.
+            error = None
             try:
-                script.exports_sync.setobserveonly(True, self.block_writes_in_observe_only)
-                self._emit({"type": "observe_only_enabled",
-                            "blockWrites": self.block_writes_in_observe_only})
+                result = script.exports_sync.setobserveonly(True, self.block_writes_in_observe_only)
+                confirmed = isinstance(result, dict) and result.get("observeOnly") is True
+                if confirmed and self.block_writes_in_observe_only:
+                    confirmed = result.get("blockWritesInObserveOnly") is True
+                if not confirmed:
+                    error = f"setobserveonly failed: observe-only not confirmed by agent ({result!r})"
             except Exception as exc:
-                self._emit({"type": "frida_error", "error": f"setobserveonly failed: {exc}"})
+                error = f"setobserveonly failed: {exc}"
+            if error is not None:
+                self._emit({"type": "frida_error", "error": error})
+                self._release_session()
+                self._hook_error = (
+                    "Observe-only write blocking could not be confirmed; "
+                    "detached from EOS Utility 3"
+                )
+                self._failed.set()
+                raise RuntimeError(self._hook_error)
+            self._emit({"type": "observe_only_enabled",
+                        "blockWrites": self.block_writes_in_observe_only})
         self._emit({"type": "attached", "pid": process.pid, "process": process.name})
 
     def connect(self, timeout=35.0, launch_if_missing=True):
@@ -273,6 +319,9 @@ class EosRpInstaller:
             raise RuntimeError(error)
         if self._stop.is_set():
             raise RuntimeError("Camera installation was cancelled")
+        # Timed out: do not leave the agent injected; a later connect() on this
+        # instance can attach again (close() would also set _stop).
+        self._release_session()
         detail = f" ({last_error})" if last_error else ""
         raise RuntimeError(
             "EOS Utility 3 with EdsCFParse/EDSDK was not ready. Connect the Canon camera, "
@@ -356,10 +405,13 @@ class EosRpInstaller:
         }
 
     def disarm(self):
+        # RPC outside the lock: _on_message takes the same lock, so an event
+        # arriving before the RPC reply would otherwise deadlock close().
+        script = self.script
+        if script is not None:
+            try:script.exports_sync.disarm()
+            except Exception:pass
         with self._lock:
-            if self.script is not None:
-                try:self.script.exports_sync.disarm()
-                except Exception:pass
             self.armed = False
             if self._report is not None and self._report.get("status") == "ARMED":
                 self._report["status"] = "DISARMED"
