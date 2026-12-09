@@ -8,7 +8,7 @@ description: >-
 
 # Canon 33³ LUT PF3 제작 및 검증 워크플로우
 
-이 스킬은 저장소 루트 [`../../AGENTS.md`](../../AGENTS.md) 와 [`../../docs/product-direction.md`](../../docs/product-direction.md) 의 규칙을 따릅니다. 모든 경로는 저장소 루트 기준 상대경로입니다.
+이 스킬은 저장소 루트 [`../../AGENTS.md`](../../AGENTS.md)(에이전트 단일 진입 문서)와 [`../../docs/product-direction.md`](../../docs/product-direction.md) 의 규칙을 따릅니다. 실행 방식(사전 점검 → 자율 완주 → 품질 분기 → 완료 게이트 → 최종 보고 → v2 루프)은 `AGENTS.md` §0 자율 실행 프로토콜을 그대로 적용합니다. 모든 경로는 저장소 루트 기준 상대경로입니다.
 
 ## 1. 기본 제작 원칙 (33³ LUT PF3 우선)
 
@@ -27,7 +27,7 @@ Track A 앱(`BetterPictureStyle.exe`) 및 `camera-register/_scripts/register_pf3
    * Canon 엔진 래퍼: `template/_work/vendor/canon_engine.py` *(참고: `0x00000115` 32바이트 기본 파라미터는 offset `0` = `contrast`, offset `4` = `sharp_strength`)*
    * Canon DLL 경로: `CANON_PSE_DIR` 환경변수 우선, 미설정 시 자동 탐색(사용자 PC 에 설치된 Canon 소프트웨어 사용)
 4. **스타일 이름**: ASCII 영문 · 숫자 중심의 짧은 이름(**최대 31자**).
-5. **이름 규칙**: 픽스 이름(PF3 내부 스타일명 · 파일명 · 폴더명), README/리포트/매니페스트 문서, 주석, 안내 문구에는 사용자가 정한 스타일 이름만 쓰고, 특정 상용 프리셋 팩의 이름이나 출처는 넣지 않습니다.
+5. **명명 규칙**: 사용자가 지정한 스타일 이름을 PF3 내부 스타일명 · 파일명(`<STYLE>_LUT.pf3`) · 팩 폴더명(`<STYLE>_PF3_Pack`) · 리포트 · 매니페스트에 같은 표기로 일관되게 씁니다. 미지정 시 기본 규칙과 버전 접미사(`_v1`, `_v2`)는 `AGENTS.md` §0 P2 · §5 를 따릅니다.
 
 ## 3. 제작 입력 경로 및 파이프라인 실행
 

@@ -6,8 +6,8 @@ Usage (from repository root or template/_work/scripts):
     python template/_work/scripts/build_track_b_release.py --output dist/custom.zip
 
 Guarantees (docs/product-direction.md §4.1 & §6.2 B4):
-  - Bundles ONLY Track B documents, skills, template docs + Hald pair, scripts, tests, vendor wrappers, setup.ps1 and
-    release_assets_sha256.json.
+  - Bundles ONLY Track B documents (AGENTS.md is the single agent entry document), skills, template docs + Hald pair,
+    scripts, tests, vendor wrappers, setup.ps1 and release_assets_sha256.json.
   - Template photos: exactly the bundled baseline set (BASELINE_IDS: RAW + sidecars, DPP4Lib renders, aligned Adobe
     reference caches) plus HaldCLUT_AdobeStandard.tif. Any other RAW / sidecar / TIFF export, the large
     <ID>_AdobeStandard.tif release assets and <ID>_AdobeStandard.CR3 copies (setup.ps1 restores both), target exports,
@@ -42,8 +42,7 @@ DEFAULT_AUDIT_NAME = "track_b_packaging_audit.json"
 
 # Exact root-level files included in Track B standalone ZIP.
 ROOT_FILES = (
-    "AGENTS.md",
-    "CLAUDE.md",
+    "AGENTS.md",  # the single agent entry document for every coding agent
     "README.md",
     "setup.ps1",
     "release_assets_sha256.json",
@@ -78,13 +77,11 @@ _BASELINE_LOWER = frozenset(e.lower() for e in BASELINE_ENTRIES)
 # Minimum contract entries that MUST exist in every Track B ZIP.
 REQUIRED_ENTRIES = (
     "AGENTS.md",
-    "CLAUDE.md",
     "setup.ps1",
     "release_assets_sha256.json",
     "docs/product-direction.md",
     "skills/canon-pf3-lut-workflow/SKILL.md",
     "template/README.md",
-    "template/CLAUDE.md",
     "template/HaldCLUT_Identity.png",
     "template/_work/requirements.txt",
     "template/_work/scripts/common.py",
@@ -101,7 +98,9 @@ REQUIRED_ENTRIES = (
 ) + BASELINE_ENTRIES
 
 # Non-photo files allowed directly in template/ besides the baseline set (other user inputs stay local).
-TEMPLATE_ROOT_FILES = {"readme.md", "claude.md", "haldclut_identity.png"}
+TEMPLATE_ROOT_FILES = {"readme.md", "haldclut_identity.png"}
+# AGENTS.md is the only agent entry document; per-agent duplicates would drift from it.
+DUPLICATE_AGENT_DOCS = {"claude.md"}
 # Template-root files with a specific audit reason (checked after the baseline allow-list).
 RELEASE_ASSET_RE = re.compile(r".+_adobestandard\.(tif|tiff|cr2|cr3)")
 TARGET_EXPORT_RE = re.compile(r".+\.(tif|tiff|acr)")
@@ -168,6 +167,8 @@ def classify_track_b_entry(entry: str) -> str | None:
         return "ephemeral_env_or_cache"
     if name in FORBIDDEN_BASENAMES:
         return "os_junk"
+    if name in DUPLICATE_AGENT_DOCS:
+        return "duplicate_agent_entry_doc"
     if any(p.search(norm) for p in BRAND_PATTERNS):
         return "brand_name_in_path"
 

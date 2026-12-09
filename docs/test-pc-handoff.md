@@ -10,7 +10,7 @@
 > **공통 원칙 준수** ([`docs/product-direction.md`](product-direction.md) §5, [`AGENTS.md`](../AGENTS.md))
 > - 사진 촬영 기능(원격 셔터 · 자동 테스트 샷 등)은 실행하거나 추가하지 않습니다. 실기 색 확인은 사람이 카메라를 직접 조작합니다.
 > - `camera-register/` · `studio/camera_install/` 및 `template/` 의 사용자 입력 파일(RAW · 사이드카 · 기준 TIFF/Hald)은 수정하지 않습니다.
-> - 산출물 이름 · 리포트 · 문서에는 사용자가 정한 스타일 이름만 쓰고 상용 프리셋 팩 이름이나 출처는 넣지 않습니다.
+> - 사용자가 지정한 스타일 이름(ASCII, 최대 31자)을 스타일명 · 파일명 · 팩 폴더명 · 리포트 · 매니페스트에 일관되게 씁니다.
 
 ---
 
@@ -125,7 +125,7 @@ cd template\_work\scripts
 
 # 3) 최종 33^3 LUT 생성 (M: Canon Standard -> Adobe Standard 합성)
 #    시간이 걸리므로 로그 저장 권장
-..\.venv\Scripts\python.exe build_lut.py --base Standard > ..\logs\build_lut_xmptest.log 2>&1
+..\.venv\Scripts\python.exe build_lut.py --base=Standard > ..\logs\build_lut_xmptest.log 2>&1
 
 # 4) 434,511 B PF3 생성
 ..\.venv\Scripts\python.exe build_pf3.py --name=XmpTest_v1

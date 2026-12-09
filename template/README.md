@@ -1,7 +1,7 @@
 # Canon 33³ LUT PF3 픽스 제작 템플릿 (바이브코딩용)
 
 Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로필(`.xmp`, `crs:RGBTable` 내장)을 **Canon 카메라에 등록 가능한 33³ LUT 픽처 스타일(PF3)** 로 옮기는 Track B 제작 템플릿 폴더다.
-공통 에이전트 규범과 명시적 비목표는 저장소 루트 [`../AGENTS.md`](../AGENTS.md) 및 [`../docs/product-direction.md`](../docs/product-direction.md) 를 따른다.
+AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.md) 하나다(자율 실행 프로토콜 · 입출력 계약 · 완료 게이트 · 비목표). 이 문서는 그 세부 참고 자료(폴더 구조 · Lightroom 내보내기 조건 · 카메라 등록 절차)이며, 제품 범위는 [`../docs/product-direction.md`](../docs/product-direction.md) 를 따른다.
 
 템플릿에는 **기본 기준 사진 2장**(`01_flowers`, `02_sky_tree`)의 RAW · 사이드카 · DPP4Lib 렌더 · 정합 캐시와 기준 Hald 쌍(`HaldCLUT_Identity.png`, `HaldCLUT_AdobeStandard.tif`)이 들어 있어 바로 룩 제작을 시작할 수 있다. 직접 촬영한 Canon RAW 를 더하거나 기준 사진을 교체할 수도 있다(파일명 기반 자동 탐색). 기준 사진의 대용량 Adobe Standard TIFF 는 저장소 루트 `setup.ps1` 이 Release 에셋에서 복원하고, 베이스 PF3 는 사용자 PC 에 설치된 Canon `EdsCFParse.dll` 로 로컬 생성한다.
 
@@ -11,7 +11,7 @@ Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로�
 
 ```
 <루트 = template\>
-├─ README.md / CLAUDE.md
+├─ README.md
 ├─ HaldCLUT_Identity.png                           ③ 순수 Identity Hald (Level 8, 512×512)  [저장소 포함 · 수정 금지]
 │
 │  ── 기준 데이터 (룩과 무관하게 재사용) ──
@@ -92,7 +92,7 @@ Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로�
 3. 카메라 등록 도구 폴더 `../camera-register/` 의 파일은 **읽기/실행만** 한다(수정 금지).
 4. 항상 venv 파이썬을 쓴다: `_work\.venv\Scripts\python.exe` (작업 디렉터리 `_work\scripts`).
 5. DPP4Lib 는 PF3 의 0x40001070/71 테이블을 무시한다 → DPP 렌더로 결과 PF3 를 미리보기할 수 없다. 최종 확인은 카메라에서.
-6. **출처 표기 금지**: 픽스 이름(PF3 스타일명·파일명·팩 폴더명)과 모든 생성 문서·리포트·매니페스트·안내 문구에는 사용자가 정한 스타일 이름만 쓰고, 특정 상용 프리셋 팩의 이름이나 출처는 넣지 않는다.
+6. **명명 규칙**: 사용자가 지정한 스타일 이름(ASCII 영문·숫자·기호, 최대 31자)을 PF3 스타일명·파일명(`<STYLE>_LUT.pf3`)·팩 폴더명(`<STYLE>_PF3_Pack`)·리포트·매니페스트에 같은 표기로 일관되게 쓴다. 버전은 `_v1`, `_v2` 접미사로 구분한다.
 7. **명시적 비목표 준수**: 사진 촬영 기능 · 풀 GUI 편집기 · `.cube`/XMP 내보내기 · 타 브랜드 출력 · 하이브리드 PF3 를 추가하지 않는다.
 
 ---
@@ -114,7 +114,7 @@ Lightroom/ACR 프리셋(필름 룩 등) 또는 Adobe 크리에이티브 프로�
 | 3 | `py register.py` | 타깃을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_target.npy`, `reports\registration.json` *(XMP 단독 시 생략 가능)* | 보통 |
 | 4 | `py build_T.py [--with-photos[=0.2]]` | T: Adobe Standard → 타깃 룩 33³ (Hald 쌍 기반, 사진 LOO 진단) → `cache\G_T33.npy`, `reports\T_build.json` | 무거움 |
 | 4 (대안) | `py build_T.py --from-xmp=<PROFILE.xmp>` | `crs:RGBTable` 이 내장된 Adobe 크리에이티브 프로필 `.xmp` 를 직접 디코드해 **T** (`cache\G_T33.npy`) 생성 (Hald 내보내기 불필요; 정합 사진이 있으면 LOO 진단 자동 수행) | 가벼움 |
-| 5 | `py build_lut.py [--base Standard]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
+| 5 | `py build_lut.py [--base=Standard] [--knee=0.85:233]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
 | 6 | `py build_pf3.py --name=MyFilm_v1 [--sharpness=2:2:3]` | 베이스 템플릿(`common.resolve_base_pf3()`)에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B). 베이스에 샤프니스가 없으면(런타임 베이스) `--sharpness=강도:세밀도:임계값` 적용(기본 `2:2:3`) | 보통 |
 | 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과와 기준 사진 2장 이상 필요 — 아래 주의 참고 | 무거움 |
 | 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png` | 보통 |
@@ -168,25 +168,23 @@ cd /d template\_work\scripts
 
 ## 6. 새 픽스 제작용 바이브코딩 프롬프트 예시
 
+에이전트는 저장소 루트 `AGENTS.md` 의 **자율 실행 프로토콜(§0)** 대로 사전 점검 → 전체 파이프라인 → 완료 게이트 → 구조화된 보고까지 스스로 진행한다. 프롬프트에는 **목표 · 스타일 이름 · 입력 경로**만 주면 된다(실행 순서 · 품질 분기 · 로그 · 검증 규칙을 다시 적을 필요 없음).
+
 ```text
-저장소 루트의 AGENTS.md 와 template/README.md 를 먼저 읽고 규칙을 지켜라.
-목표: Lightroom 프리셋 "<프리셋 이름>" 을 Canon 33³ LUT PF3 로 만든다. 스타일 이름 = <MyFilm_v1>.
-입력: template/ 루트에 기준 사진(01_flowers, 02_sky_tree 및 추가한 <ID>.CR3)과 기준본(<ID>_AdobeStandard.tif, HaldCLUT_AdobeStandard.tif)이 있고,
-      새 프리셋으로 내보낸 <ID>.tif (16-bit AdobeRGB, 렌즈교정·샤프닝·색수차·색노이즈 = 0, 프로필 = 프리셋 지정 또는 Adobe Standard)와
-      HaldCLUT_Identity.tif 를 넣어 두었다.
-순서:
- 1) template/_work/scripts 에서 ..\.venv\Scripts\python.exe check_env.py 를 돌리고, 기준 데이터(renders/, cache/aligned/)가 없으면
-    render_bases.py → prep_targets.py adobe → register.py adobe 로 먼저 준비하라. 이어서 validate_tiffs.py 의 FAIL/WARN 을 보고하라.
- 2) prep_targets.py → register.py → build_T.py (photo LOO 에서 Hald-T 가 크게 빗나가면 --with-photos 로 재실행)
-    → build_lut.py → build_pf3.py --name=<MyFilm_v1> → preview_grid.py 순으로 실행하고, 단계별 ΔE2000 요약을 보고하라.
- 3) check_pf3.py 와 validate_for_camera.py 로 pf3\<MyFilm_v1>_LUT.pf3 가 434,511 B / PSP / 0x40001070·71 (12,3,33) 규격인지 확인하라.
- 4) pack.py --name=<MyFilm_v1> 로 패키지를 만들고, 등록 절차(template/README.md 5절)를 안내하라.
-제약: template/ 의 RAW · <ID>.xmp · <ID>_AdobeStandard.* · HaldCLUT_*.png/.tif 는 수정하지 말 것. camera-register/ 는 읽기/실행만.
-      무거운 단계(render_bases/build_T/build_lut)는 백그라운드로 실행하고 로그는 template/_work/logs 에 남겨라.
+AGENTS.md 를 끝까지 읽고 그 자율 실행 프로토콜대로 진행해 줘.
+목표: Lightroom 프리셋으로 만든 룩을 Canon 33³ LUT PF3 로 만든다. 스타일 이름 = MyFilm_v1
+입력: template/ 에 새 프리셋으로 내보낸 <ID>.tif 와 HaldCLUT_Identity.tif 를 넣어 두었다 (Lightroom 경로).
 ```
 
-짧은 변형 예시:
-* "`build_T.py --from-xmp=path/to/MyProfile.xmp` 로 XMP 크리에이티브 프로필을 직접 임포트해 `MyFilm_v1` PF3 를 만들고 검증해 줘."
-* "`build_lut.py --base Neutral` 로 Neutral 베이스 버전도 만들어 Standard 버전과 preview_grid ΔE 를 비교해 줘."
-* "하이라이트가 너무 밝다. `build_lut.py --knee 0.85:233` 로 매트 숄더를 넣은 v2 를 만들어 줘."
+XMP 크리에이티브 프로필 경로:
+
+```text
+AGENTS.md 를 끝까지 읽고 그 자율 실행 프로토콜대로 진행해 줘.
+목표: path/to/MyProfile.xmp (crs:RGBTable 내장 프로필)를 Canon 33³ LUT PF3 로 만든다. 스타일 이름 = MyFilm_v1
+```
+
+짧은 변형 예시 (v2 미세 조정 루프 · 검증 전용):
+* "`MyFilm_v1` 을 Neutral 베이스(`build_lut.py --base=Neutral`)로 바꾼 `MyFilm_v2` 를 만들어 v1 과 preview_grid ΔE 를 비교해 줘."
+* "하이라이트가 너무 밝다. `build_lut.py --knee=0.85:233` 로 매트 숄더를 넣은 v2 를 만들어 줘."
+* "사진 쪽 색이 Hald 결과와 다르다. `build_T.py --with-photos` 로 보완한 v2 를 만들어 줘."
 * "카메라 등록 전 `pf3\*.pf3` 전부 `check_pf3.py`, `validate_for_camera.py` 로 검증만 해 줘."

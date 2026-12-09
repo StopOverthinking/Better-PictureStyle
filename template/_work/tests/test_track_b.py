@@ -144,8 +144,6 @@ class B1PathDiscoveryTest(unittest.TestCase):
     def test_zero_personal_paths_in_track_b_scripts_and_docs(self):
         targets = list(SCRIPTS_DIR.glob("*.py")) + [
             REPO_ROOT / "AGENTS.md",
-            REPO_ROOT / "CLAUDE.md",
-            TEMPLATE_DIR / "CLAUDE.md",
             TEMPLATE_DIR / "README.md",
             REPO_ROOT / "skills" / "canon-pf3-lut-workflow" / "SKILL.md",
             REPO_ROOT / "docs" / "product-direction.md",
@@ -181,14 +179,32 @@ class B1PathDiscoveryTest(unittest.TestCase):
 class B2AgentDocsTest(unittest.TestCase):
     def test_required_agent_docs_exist_and_align(self):
         agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
-        claude = (REPO_ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        tmpl_claude = (TEMPLATE_DIR / "CLAUDE.md").read_text(encoding="utf-8")
         skill = (REPO_ROOT / "skills" / "canon-pf3-lut-workflow" / "SKILL.md").read_text(encoding="utf-8")
+        tmpl_readme = (TEMPLATE_DIR / "README.md").read_text(encoding="utf-8")
 
         for token in ("434,511", "PSP", "0x40001070", "0x40001071", "check_pf3.py", "validate_for_camera.py", "--from-xmp", "비목표"):
             self.assertIn(token, agents, f"AGENTS.md missing required contract token: {token}")
-        for doc_name, text in (("CLAUDE.md", claude), ("template/CLAUDE.md", tmpl_claude), ("SKILL.md", skill)):
+        for doc_name, text in (("SKILL.md", skill), ("template/README.md", tmpl_readme)):
             self.assertIn("AGENTS.md", text, f"{doc_name} must reference AGENTS.md as single source of truth")
+
+    def test_agents_md_is_the_single_agent_entry_doc(self):
+        for path in (REPO_ROOT / "CLAUDE.md", TEMPLATE_DIR / "CLAUDE.md"):
+            self.assertFalse(path.exists(), f"{path.name} must not exist: AGENTS.md is the only agent entry document")
+        self.assertNotIn("CLAUDE.md", pkg_b.REQUIRED_ENTRIES)
+        self.assertNotIn("template/CLAUDE.md", pkg_b.REQUIRED_ENTRIES)
+        for entry in ("CLAUDE.md", "template/CLAUDE.md", "skills/canon-pf3-lut-workflow/CLAUDE.md"):
+            self.assertEqual(pkg_b.classify_track_b_entry(entry), "duplicate_agent_entry_doc", entry)
+
+    def test_agents_md_execution_protocol(self):
+        agents = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        for token in ("Execution Protocol", "check_env.py", "validate_tiffs.py", "--with-photos", "template/_work/logs/",
+                      '"ok": true', "[검증 통과]", "identical_to_source", "BetterPictureStyle.exe", "preview_grid.py"):
+            self.assertIn(token, agents, f"AGENTS.md execution protocol missing: {token}")
+        # Space-separated option values are silently ignored by build_lut/build_pf3/pack: docs must use --opt=value.
+        for doc in (agents, (TEMPLATE_DIR / "README.md").read_text(encoding="utf-8"),
+                    (REPO_ROOT / "skills" / "canon-pf3-lut-workflow" / "SKILL.md").read_text(encoding="utf-8")):
+            self.assertNotRegex(doc, r"--(base|knee|name|sharpness|lut) [A-Za-z0-9<]")
+        self.assertLessEqual(len(agents.splitlines()), 220, "keep AGENTS.md compact for rule compliance")
 
 
 class B3XmpProfileImportTest(unittest.TestCase):
@@ -456,13 +472,11 @@ class B4PackagingSeparationTest(unittest.TestCase):
     def test_clean_track_b_entries_pass(self):
         clean = [
             "AGENTS.md",
-            "CLAUDE.md",
             "README.md",
             "setup.ps1",
             "docs/product-direction.md",
             "skills/canon-pf3-lut-workflow/SKILL.md",
             "template/README.md",
-            "template/CLAUDE.md",
             "template/HaldCLUT_Identity.png",
             "template/_work/requirements.txt",
             "template/_work/scripts/xmp_profile.py",
@@ -517,7 +531,7 @@ class B4PackagingSeparationTest(unittest.TestCase):
                 inside = sorted(n for n in names if n.startswith(f"template/_work/{sub}/"))
                 self.assertEqual(inside, sorted([f"template/_work/{sub}/.gitkeep", *extra]), sub)
             top = {n.split("/", 2)[1] for n in names if n.startswith("template/") and n.count("/") == 1}
-            self.assertEqual(top, {"README.md", "CLAUDE.md", "HaldCLUT_Identity.png"}
+            self.assertEqual(top, {"README.md", "HaldCLUT_Identity.png"}
                              | {e.split("/", 1)[1] for e in pkg_b.BASELINE_TEMPLATE_FILES})
             self.assertFalse([n for n in names if n.lower().endswith(".pf3")])
             self.assertFalse([n for n in names if n.lower().endswith(("_adobestandard.cr3", "_adobestandard.tiff"))
