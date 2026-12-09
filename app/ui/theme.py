@@ -76,6 +76,23 @@ QLabel#StepIdle {{
     padding: 4px 9px;
 }}
 
+/* Compatibility step verified or skipped (from an earlier check) */
+QLabel#StepSkipped {{
+    color: {PALETTE["ok"]};
+    font-size: 12px;
+    font-weight: 600;
+    background-color: #16261E;
+    border: 1px solid #28523C;
+    border-radius: 12px;
+    padding: 4px 11px;
+}}
+
+QLabel#StepVerified {{
+    color: {PALETTE["ok"]};
+    font-size: 12px;
+    padding: 4px 9px;
+}}
+
 QLabel#StepSep {{
     color: {PALETTE["border"]};
     font-size: 11px;
@@ -289,5 +306,159 @@ QFrame#EnvDrawer {{
     background-color: {PALETTE["surface"]};
     border: 1px solid {PALETTE["border"]};
     border-radius: 10px;
+}}
+
+/* Compatibility check banner (one objectName per state) */
+QFrame#BannerInfo {{
+    background-color: {PALETTE["surface"]};
+    border: 1px solid {PALETTE["border"]};
+    border-radius: 10px;
+}}
+QFrame#BannerAction {{
+    background-color: #2A191C;
+    border: 1px solid {PALETTE["accent"]};
+    border-radius: 10px;
+}}
+QFrame#BannerOk {{
+    background-color: #16261E;
+    border: 1px solid #28523C;
+    border-radius: 10px;
+}}
+QFrame#BannerWarn {{
+    background-color: {PALETTE["warn_bg"]};
+    border: 1px solid {PALETTE["warn_border"]};
+    border-radius: 10px;
+}}
+QFrame#BannerDanger {{
+    background-color: {PALETTE["danger_bg"]};
+    border: 1px solid {PALETTE["danger_border"]};
+    border-radius: 10px;
+}}
+QPushButton#BannerBtn {{
+    background-color: {PALETTE["surface_alt"]};
+    color: {PALETTE["text"]};
+    border: 1px solid {PALETTE["border"]};
+    border-radius: 8px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#BannerBtn:hover {{
+    background-color: {PALETTE["surface_hover"]};
+}}
+QPushButton#BannerBtn:disabled {{
+    color: {PALETTE["text_dim"]};
+}}
+
+/* Onboarding pages: '준비' (camera wait) and '호환성 확인' */
+QWidget#OnboardPage {{
+    background-color: {PALETTE["bg"]};
+}}
+QFrame#OnboardCard {{
+    background-color: {PALETTE["surface"]};
+    border: 1px solid {PALETTE["border_subtle"]};
+    border-radius: 18px;
+}}
+QFrame#IconHalo {{
+    background-color: {PALETTE["surface_alt"]};
+    border: 1px solid {PALETTE["border"]};
+    border-radius: 34px;
+}}
+QFrame#IconHaloOk {{
+    background-color: #16261E;
+    border: 1px solid #28523C;
+    border-radius: 34px;
+}}
+QFrame#IconHaloWarn {{
+    background-color: {PALETTE["warn_bg"]};
+    border: 1px solid {PALETTE["warn_border"]};
+    border-radius: 34px;
+}}
+QFrame#IconHaloDanger {{
+    background-color: {PALETTE["danger_bg"]};
+    border: 1px solid {PALETTE["danger_border"]};
+    border-radius: 34px;
+}}
+QFrame#IconHaloAction {{
+    background-color: #2A191C;
+    border: 1px solid {PALETTE["accent"]};
+    border-radius: 34px;
+}}
+QLabel#OnboardHeading {{
+    color: {PALETTE["text"]};
+    font-size: 19px;
+    font-weight: 700;
+}}
+QLabel#OnboardBody {{
+    color: {PALETTE["text_muted"]};
+    font-size: 13px;
+}}
+QLabel#OnboardNote {{
+    color: {PALETTE["text_dim"]};
+    font-size: 11.5px;
+}}
+QLabel#CameraModel {{
+    color: {PALETTE["text"]};
+    font-size: 15px;
+    font-weight: 700;
+}}
+QLabel#SkipBadge {{
+    color: {PALETTE["ok"]};
+    background-color: #16261E;
+    border: 1px solid #28523C;
+    border-radius: 11px;
+    padding: 3px 12px;
+    font-size: 12px;
+    font-weight: 700;
+}}
+QFrame#CheckList, QFrame#ActionSteps {{
+    background-color: {PALETTE["surface_alt"]};
+    border: 1px solid {PALETTE["border_subtle"]};
+    border-radius: 12px;
+}}
+QLabel#StepNumActive {{
+    color: #FFFFFF;
+    background-color: {PALETTE["accent"]};
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QLabel#StepNumDone {{
+    color: {PALETTE["bg"]};
+    background-color: {PALETTE["ok"]};
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QLabel#StepNumIdle {{
+    color: {PALETTE["text_muted"]};
+    background-color: {PALETTE["surface_hover"]};
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QProgressBar#SkipProgress {{
+    background-color: {PALETTE["surface_hover"]};
+    border: none;
+    border-radius: 3px;
+}}
+QProgressBar#SkipProgress::chunk {{
+    background-color: {PALETTE["ok"]};
+    border-radius: 3px;
+}}
+QPushButton#GhostBtn {{
+    background-color: transparent;
+    color: {PALETTE["text_muted"]};
+    border: none;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    font-weight: 500;
+}}
+QPushButton#GhostBtn:hover {{
+    color: {PALETTE["text"]};
+    text-decoration: underline;
+}}
+QFrame#StatusPill:hover {{
+    border-color: {PALETTE["text_muted"]};
 }}
 """

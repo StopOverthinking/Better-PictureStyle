@@ -1,40 +1,101 @@
 """Main window for Better Picture Style (Track A).
 
-Icon-driven, low-text neutral studio-dark layout:
-- Top bar: title, 4-step progress, camera status pill + recheck/info icon buttons
-- Left: reference preview canvas with floating before/after toggle & thumbnail filmstrip
-- Right: file dropzone/chip, optional small .cube warning, style name, 4 simple sliders, save/register actions
+Icon-driven, low-text neutral studio-dark layout with a guided 4-step flow
+(top stepper: 준비 -> 호환성 확인 -> 픽처스타일 선택 및 조정 -> 등록):
+
+- Page 0 '준비': waits for the camera. A lightweight read-only connection check (camera identity
+  + EOS Utility 3 install / running; never attaches to EOS Utility 3) is polled every
+  ``poll_interval_ms`` while this page is shown (single-flight). One camera + a running
+  EOS Utility 3 -> page 1. "카메라 없이 미리보기 · 저장만 하기" -> page 2 without registration.
+- Page 1 '호환성 확인': the background compatibility run. A fresh COMPATIBLE result shows a short
+  confirmation and advances; a camera verified earlier shows an explicit skip staging (badge +
+  filling progress bar) and advances; anything else stays here, fail-closed.
+- Page 2 '픽처스타일 선택 및 조정': preview canvas + file / sliders / save / register.
+  A subtle banner (with [카메라 연결하기]) appears only when registration is not possible.
+- Step 3 '등록': the RegisterDialog.
+
+Only a verified COMPATIBLE report (fresh or from an earlier check) enables [카메라에 등록].
 """
 
 from __future__ import annotations
 
+import logging
 import sys
+import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import Qt, QSize, Signal
+from PySide6.QtCore import Qt, QSize, QTimer, Signal
 from PySide6.QtGui import (
     QDragEnterEvent, QDropEvent, QFont, QIcon, QImage, QPainter, QPainterPath, QPixmap,
 )
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-    QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSlider,
+    QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSlider, QStackedWidget,
     QVBoxLayout, QWidget,
 )
 
 from app.core import diagnostics, lut_math, resources, strings_ko
+from app.core.camera_detect import CameraIdentity
 from app.core.compat_cache import CompatibilityCache, CompatibilityStatus
+from app.core.compat_flow import (
+    CheckPhase, CompatibilityRun, CompatibilityRunResult, ConnectionProbeRun, ConnectionStatus,
+)
 from app.core.env_detect import CanonEnvironment, discover_canon_environment
-from app.core.registrar import CompatibilityChecker, CompatibilityReport
+from app.core.registrar import CompatibilityReport
+from app.ui import compat_banner
+from app.ui.compat_banner import CompatBanner
 from app.ui.credits_dialog import CreditsDialog
+from app.ui.onboarding import CompatPage, PreparePage
 from app.ui.icons import svg_icon, svg_pixmap
 from app.ui.register_dialog import RegisterDialog
 from app.ui.theme import PALETTE, STYLESHEET
 
+log = logging.getLogger(__name__)
+
 SAMPLES_DIR = resources.samples_dir()
 PREVIEW_MAX_SIDE = 960
+CLOSE_WAIT_SECONDS = 3.0
+PROBE_CLOSE_WAIT_SECONDS = 1.0
+
+# Pages of the central stack / steps of the top stepper (0-based)
+PAGE_PREPARE, PAGE_COMPAT, PAGE_EDITOR = 0, 1, 2
+STEP_PREPARE, STEP_COMPAT, STEP_EDIT, STEP_REGISTER = 0, 1, 2, 3
+
+# Default timings (constructor parameters; tests use small values)
+POLL_INTERVAL_MS = 2000       # '준비' connection polling
+MIN_PREPARE_MS = 300          # '준비' stays visible at least this long before moving on
+SKIP_ANIM_MS = 1200           # skip staging for a camera verified earlier
+SUCCESS_ADVANCE_MS = 900      # beat after a fresh COMPATIBLE result
+
+# A blocked result whose fix is "connect / start something": [다시 확인] returns to '준비'.
+_RETRY_VIA_PREPARE = frozenset({
+    "camera_not_connected", "camera_multiple", "eos_utility_not_running", "eos_utility_missing",
+})
+
+# factory(force_recheck, on_progress, on_finished) -> object with start() / cancel() / wait()
+CompatRunFactory = Callable[..., object]
+# factory(on_finished) -> object with start() / cancel() / wait()
+ConnectionProbeFactory = Callable[..., object]
+
+
+def _run_finished(run: object) -> bool:
+    wait = getattr(run, "wait", None)
+    try:
+        return bool(callable(wait) and wait(0))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class _ClickableFrame(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
+        if event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
 
 
 def _np_to_qpixmap(rgb: np.ndarray) -> QPixmap:
@@ -239,7 +300,21 @@ class _PreviewStage(QFrame):
 class MainWindow(QMainWindow):
     """Single-flow main screen for Better Picture Style."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    # Worker thread -> UI thread (queued). Payload: (run token, CheckPhase / CompatibilityRunResult)
+    _compat_progress_sig = Signal(object, object)
+    _compat_finished_sig = Signal(object, object)
+    # Connection probe worker -> UI thread. Payload: (probe token, ConnectionStatus)
+    _probe_finished_sig = Signal(object, object)
+
+    def __init__(self, parent: Optional[QWidget] = None, *,
+                 compat_run_factory: Optional[CompatRunFactory] = None,
+                 connection_probe_factory: Optional[ConnectionProbeFactory] = None,
+                 auto_check: bool = True,
+                 env: Optional[CanonEnvironment] = None,
+                 poll_interval_ms: int = POLL_INTERVAL_MS,
+                 min_prepare_ms: int = MIN_PREPARE_MS,
+                 skip_anim_ms: int = SKIP_ANIM_MS,
+                 success_advance_ms: int = SUCCESS_ADVANCE_MS) -> None:
         super().__init__(parent)
         self.setWindowTitle(strings_ko.APP["title"])
         icon_file = resources.icon_path()
@@ -249,21 +324,50 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(940, 620)
         self.setAcceptDrops(True)
 
-        self._env: CanonEnvironment = discover_canon_environment()
+        self._env: CanonEnvironment = env if env is not None else discover_canon_environment()
         self._cache = CompatibilityCache()
-        self._checker = CompatibilityChecker(cache=self._cache, env_fn=lambda: self._env)
         self._compat_report: Optional[CompatibilityReport] = None
+        self._camera: Optional[CameraIdentity] = None
+        self._compat_run_factory: CompatRunFactory = compat_run_factory or self._default_run_factory
+        self._compat_run = None
+        self._compat_token: Optional[object] = None
+        self._compat_from_record = False
+        self._auto_check = bool(auto_check)
+        self._auto_check_started = False
+        self._closing = False
+        self._compat_progress_sig.connect(self._on_compat_progress)
+        self._compat_finished_sig.connect(self._on_compat_finished)
+
+        # '준비' connection polling (single-flight; only while page 0 is shown)
+        self._probe_factory: ConnectionProbeFactory = connection_probe_factory or self._default_probe_factory
+        self._probe_run = None
+        self._probe_token: Optional[object] = None
+        self._connection: Optional[ConnectionStatus] = None
+        self._min_prepare_ms = max(0, int(min_prepare_ms))
+        self._prepare_entered_at = time.monotonic()
+        self._probe_finished_sig.connect(self._on_probe_finished)
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(max(50, int(poll_interval_ms)))
+        self._poll_timer.timeout.connect(self._on_poll_tick)
+        self._ready_timer = QTimer(self)
+        self._ready_timer.setSingleShot(True)
+        self._ready_timer.timeout.connect(self._on_ready_timer)
+        self._skip_anim_ms = skip_anim_ms
+        self._success_advance_ms = success_advance_ms
+        self._step_marks: dict[int, str] = {}   # step index -> "verified" | "skipped"
+        self._abandoned_runs: list[object] = []  # cancelled checks still detaching (waited on close)
 
         self._doc: Optional[lut_math.LutDocument] = None
         self._sample_paths: list[Path] = sorted(SAMPLES_DIR.glob("sample_*.jpg"))
         self._thumb_buttons: list[QPushButton] = []
         self._source_rgb: Optional[np.ndarray] = None
-        self._active_step = 3  # 1..4
+        self._active_step = STEP_PREPARE  # 0..3 (the app always starts on '준비')
 
         self._build_ui()
         self._load_initial_sample()
         self._refresh_env_ui()
         self._sync_controls_state()
+        self._set_active_step(STEP_PREPARE)
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -278,7 +382,43 @@ class MainWindow(QMainWindow):
         root_lay.setSpacing(0)
 
         root_lay.addWidget(self._build_top_bar())
-        root_lay.addWidget(self._build_env_drawer())
+        self._drawer_holder = QWidget()
+        drawer_lay = QVBoxLayout(self._drawer_holder)
+        drawer_lay.setContentsMargins(18, 10, 18, 0)
+        drawer_lay.addWidget(self._build_env_drawer())
+        self._drawer_holder.setVisible(False)
+        root_lay.addWidget(self._drawer_holder)
+
+        # Page 0 '준비'
+        self._prepare_page = PreparePage()
+        self._prepare_page.recheck_requested.connect(self.probe_connection_now)
+        self._prepare_page.skip_requested.connect(self.continue_without_camera)
+
+        # Page 1 '호환성 확인'
+        self._compat_page = CompatPage(skip_anim_ms=self._skip_anim_ms,
+                                       success_advance_ms=self._success_advance_ms)
+        self._compat_page.cancel_requested.connect(self.cancel_compat_check)
+        self._compat_page.advance_requested.connect(self._on_compat_advance)
+        self._compat_page.force_recheck_requested.connect(lambda: self.start_compat_check(force_recheck=True))
+        self._compat_page.retry_requested.connect(self._on_compat_retry)
+        self._compat_page.edit_only_requested.connect(self.continue_without_camera)
+
+        # Page 2 '픽처스타일 선택 및 조정'
+        editor = QWidget()
+        editor_lay = QVBoxLayout(editor)
+        editor_lay.setContentsMargins(0, 0, 0, 0)
+        editor_lay.setSpacing(0)
+        self._banner_holder = QWidget()
+        holder_lay = QVBoxLayout(self._banner_holder)
+        holder_lay.setContentsMargins(18, 12, 18, 0)
+        holder_lay.setSpacing(8)
+        self._compat_banner = CompatBanner()
+        self._compat_banner.cancel_requested.connect(self.cancel_compat_check)
+        self._compat_banner.retry_requested.connect(self.go_to_prepare)
+        self._compat_banner.connect_requested.connect(self.go_to_prepare)
+        self._compat_banner.dismiss_btn.clicked.connect(self._banner_holder.hide)
+        holder_lay.addWidget(self._compat_banner)
+        editor_lay.addWidget(self._banner_holder)
 
         body = QWidget()
         body_lay = QHBoxLayout(body)
@@ -287,8 +427,14 @@ class MainWindow(QMainWindow):
 
         body_lay.addLayout(self._build_preview_column(), stretch=1)
         body_lay.addWidget(self._build_control_card(), stretch=0)
+        editor_lay.addWidget(body, stretch=1)
 
-        root_lay.addWidget(body, stretch=1)
+        self._stack = QStackedWidget()
+        self._stack.addWidget(self._prepare_page)   # PAGE_PREPARE
+        self._stack.addWidget(self._compat_page)    # PAGE_COMPAT
+        self._stack.addWidget(editor)               # PAGE_EDITOR
+        self._stack.setCurrentIndex(PAGE_PREPARE)
+        root_lay.addWidget(self._stack, stretch=1)
 
     def _build_top_bar(self) -> QFrame:
         bar = QFrame()
@@ -310,23 +456,27 @@ class MainWindow(QMainWindow):
 
         lay.addStretch(1)
 
-        # 4-step minimal stepper
+        # 4-step minimal stepper (0-based: 준비, 호환성 확인, 픽처스타일 선택 및 조정, 등록)
+        stepper = QHBoxLayout()
+        stepper.setSpacing(6)
         self._step_labels: list[QLabel] = []
-        for idx, step_title in enumerate(strings_ko.STEPS["titles"], start=1):
-            if idx > 1:
+        for idx, step_title in enumerate(strings_ko.STEPS["titles"]):
+            if idx > 0:
                 sep = QLabel("›")
                 sep.setObjectName("StepSep")
-                lay.addWidget(sep)
+                stepper.addWidget(sep, alignment=Qt.AlignmentFlag.AlignVCenter)
             lbl = QLabel(step_title)
             self._step_labels.append(lbl)
-            lay.addWidget(lbl)
-        self._set_active_step(3)
+            stepper.addWidget(lbl, alignment=Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(stepper)
 
         lay.addStretch(1)
 
-        # Camera status pill (dot + camera icon + short model/status)
-        self._status_pill = QFrame()
+        # Camera status pill (dot + camera icon + short model/status); click = recheck
+        self._status_pill = _ClickableFrame()
         self._status_pill.setObjectName("StatusPill")
+        self._status_pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._status_pill.clicked.connect(self._on_recheck_clicked)
         pill_lay = QHBoxLayout(self._status_pill)
         pill_lay.setContentsMargins(10, 5, 12, 5)
         pill_lay.setSpacing(7)
@@ -343,7 +493,7 @@ class MainWindow(QMainWindow):
         self._status_text = QLabel(strings_ko.ENV_INFO["not_connected_value"])
         self._status_text.setStyleSheet(f"color: {PALETTE['text_muted']}; font-size: 12px; font-weight: 500;")
         pill_lay.addWidget(self._status_text)
-        lay.addWidget(self._status_pill)
+        lay.addWidget(self._status_pill, alignment=Qt.AlignmentFlag.AlignVCenter)
 
         # Compact icon buttons: Recheck & Info drawer
         self._recheck_btn = QPushButton()
@@ -381,6 +531,11 @@ class MainWindow(QMainWindow):
         self._env_cam_val = self._make_env_pair(lay, strings_ko.ENV_INFO["camera_model"])
         self._env_fw_val = self._make_env_pair(lay, strings_ko.ENV_INFO["firmware_version"])
         self._env_eu_val = self._make_env_pair(lay, strings_ko.ENV_INFO["eos_utility_version"])
+        self._env_cache_lbl = QLabel(strings_ko.COMPAT["cached_short"])
+        self._env_cache_lbl.setStyleSheet(f"color: {PALETTE['ok']}; font-size: 11.5px; font-weight: 600;")
+        self._env_cache_lbl.setToolTip(strings_ko.COMPAT["cached"])
+        self._env_cache_lbl.setVisible(False)
+        lay.addWidget(self._env_cache_lbl)
         lay.addStretch(1)
 
         diag_btn = QPushButton(" " + strings_ko.DIAGNOSTICS["button"])
@@ -619,48 +774,92 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # State & Demo/Preview helpers
     # ------------------------------------------------------------------
+    @property
+    def active_step(self) -> int:
+        return self._active_step
+
+    @property
+    def current_page(self) -> int:
+        return self._stack.currentIndex()
+
+    def step_label_texts(self) -> list[str]:
+        return [lbl.text() for lbl in self._step_labels]
+
     def _set_active_step(self, step: int) -> None:
         self._active_step = step
-        for idx, lbl in enumerate(self._step_labels, start=1):
-            if idx < step:
-                lbl.setObjectName("StepDone")
+        s = strings_ko.STEPS
+        for idx, lbl in enumerate(self._step_labels):
+            title = s["titles"][idx]
+            mark = self._step_marks.get(idx)
+            text, tooltip = title, ""
+            if mark == "skipped":
+                tooltip = s["skipped_tooltip"]
+            elif mark == "verified":
+                tooltip = s["verified_tooltip"]
+            if idx == step and mark == "skipped":
+                name, text = "StepSkipped", f"{title} · {s['skipped_badge']}"
+            elif idx == step and mark == "verified":
+                name, text = "StepSkipped", f"{s['done_mark']} {title}"
             elif idx == step:
-                lbl.setObjectName("StepActive")
+                name = "StepActive"
+            elif idx < step:
+                name = "StepVerified" if mark else "StepDone"
+                if mark:
+                    text = f"{s['done_mark']} {title}"
             else:
-                lbl.setObjectName("StepIdle")
+                name = "StepIdle"
+            lbl.setText(text)
+            lbl.setToolTip(tooltip)
+            lbl.setObjectName(name)
             lbl.style().unpolish(lbl)
             lbl.style().polish(lbl)
 
+    def _show_page(self, page: int, step: int) -> None:
+        if page != PAGE_PREPARE:
+            self._stop_prepare_polling()
+        if page != PAGE_COMPAT:
+            self._compat_page.stop_all()
+        self._stack.setCurrentIndex(page)
+        self._set_active_step(step)
+
     def _toggle_env_drawer(self, checked: bool) -> None:
         self._env_drawer.setVisible(checked)
+        self._drawer_holder.setVisible(checked)
 
     def _refresh_env_ui(self) -> None:
-        eu_ver = self._env.eu3.version if (self._env.eu3 and self._env.eu3.version) else None
+        not_connected = strings_ko.ENV_INFO["not_connected_value"]
+        eu_ver = self._env.eu3.version if (self._env and self._env.eu3 and self._env.eu3.version) else None
         if not eu_ver and self._compat_report and self._compat_report.snapshot.eos_utility_version:
             eu_ver = self._compat_report.snapshot.eos_utility_version
-        self._env_eu_val.setText(eu_ver or strings_ko.ENV_INFO["not_connected_value"])
+        if not eu_ver and self._env is not None and self._env.eos_utility_installed:
+            eu_ver = strings_ko.ENV_INFO["unknown_value"]
+        self._env_eu_val.setText(eu_ver or not_connected)
 
-        if self._compat_report and self._compat_report.can_register:
-            snap = self._compat_report.snapshot
-            self._status_dot.setStyleSheet(f"color: {PALETTE['ok']}; font-size: 9px;")
-            self._status_text.setText(snap.camera_model)
-            self._status_text.setStyleSheet(f"color: {PALETTE['text']}; font-size: 12px; font-weight: 600;")
-            self._env_cam_val.setText(snap.camera_model)
-            self._env_fw_val.setText(snap.camera_firmware or strings_ko.ENV_INFO["unknown_value"])
-        elif self._compat_report and self._compat_report.status == CompatibilityStatus.INCOMPATIBLE:
-            self._status_dot.setStyleSheet(f"color: {PALETTE['danger_text']}; font-size: 9px;")
-            self._status_text.setText(strings_ko.COMPAT["incompatible"])
-            self._status_text.setStyleSheet(f"color: {PALETTE['danger_text']}; font-size: 12px; font-weight: 600;")
-        else:
-            self._status_dot.setStyleSheet(f"color: {PALETTE['text_dim']}; font-size: 9px;")
-            self._status_text.setText(strings_ko.ENV_INFO["not_connected_value"])
-            self._status_text.setStyleSheet(f"color: {PALETTE['text_muted']}; font-size: 12px; font-weight: 500;")
-            self._env_cam_val.setText(strings_ko.ENV_INFO["not_connected_value"])
-            self._env_fw_val.setText(strings_ko.ENV_INFO["not_connected_value"])
+        # Camera identity is shown whenever it was read, even if registration stays blocked.
+        model = self._camera.model if self._camera else ""
+        firmware = self._camera.firmware if self._camera else ""
+        if self._compat_report and self._compat_report.snapshot.camera_model:
+            model = model or self._compat_report.snapshot.camera_model
+            firmware = firmware or self._compat_report.snapshot.camera_firmware
+        self._env_cam_val.setText(model or not_connected)
+        self._env_fw_val.setText(firmware or (strings_ko.ENV_INFO["unknown_value"] if model else not_connected))
+        self._env_cache_lbl.setVisible(bool(self._compat_report and self._compat_report.can_register
+                                            and self._compat_report.from_cache))
+
+        seen_model = self._camera.model if (self._camera and self._compat_report is None) else ""
+        pill = compat_banner.pill_state(self._compat_report, self.is_checking, seen_model)
+        weight = 600 if pill.emphasized else 500
+        text_color = PALETTE["text"] if pill.color_key == "ok" else (
+            PALETTE[pill.color_key] if pill.emphasized else PALETTE["text_muted"])
+        self._status_dot.setStyleSheet(f"color: {PALETTE[pill.color_key]}; font-size: 9px;")
+        self._status_text.setText(pill.text)
+        self._status_text.setStyleSheet(f"color: {text_color}; font-size: 12px; font-weight: {weight};")
+        self._status_pill.setToolTip(pill.tooltip or strings_ko.EDITOR_BANNER["status_tooltip"])
 
     def set_compat_report(self, report: Optional[CompatibilityReport]) -> None:
         """Apply a compatibility report (used by A1 checker and visual previews)."""
         self._compat_report = report
+        self._update_editor_banner()
         self._refresh_env_ui()
         self._sync_controls_state()
 
@@ -682,17 +881,15 @@ class MainWindow(QMainWindow):
         self._save_btn.setEnabled(has_doc)
         self._stage.set_compare_enabled(can_adjust)
 
-        can_reg = bool(has_doc and self._compat_report and self._compat_report.can_register)
+        checking = self.is_checking
+        # Fail-closed: only a finished COMPATIBLE report (and no check in flight) enables it.
+        can_reg = bool(has_doc and not checking and self._compat_report
+                       and self._compat_report.can_register
+                       and self._compat_report.status is CompatibilityStatus.COMPATIBLE)
         self._register_btn.setEnabled(can_reg)
-        if not can_reg:
-            reason = (
-                strings_ko.FILE["no_file_selected"]
-                if not has_doc
-                else strings_ko.COMPAT["register_blocked_reason"]
-            )
-            self._register_btn.setToolTip(reason)
-        else:
-            self._register_btn.setToolTip("")
+        self._register_btn.setToolTip(
+            "" if can_reg else compat_banner.register_block_reason(has_doc, checking, self._compat_report))
+        self._recheck_btn.setEnabled(not checking)
 
     def _show_error(self, error_code: Optional[str]) -> None:
         if not error_code:
@@ -801,10 +998,347 @@ class MainWindow(QMainWindow):
         self._sync_controls_state()
         self._render_preview()
 
-    def _on_recheck_clicked(self) -> None:
-        self._env = discover_canon_environment()
+    # ------------------------------------------------------------------
+    # Page 0 '준비': lightweight connection polling (no attach to EOS Utility 3)
+    # ------------------------------------------------------------------
+    @property
+    def is_probing(self) -> bool:
+        return self._probe_token is not None
+
+    @property
+    def is_polling(self) -> bool:
+        return self._poll_timer.isActive()
+
+    def _env_for_probe(self) -> Optional[CanonEnvironment]:
+        """Worker thread: reuse a found EOS Utility 3 install, otherwise look again."""
+        env = self._env
+        if env is not None and env.eos_utility_installed:
+            return env
+        return discover_canon_environment()
+
+    def _default_probe_factory(self, on_finished) -> ConnectionProbeRun:
+        return ConnectionProbeRun(on_finished=on_finished, env_fn=self._env_for_probe)
+
+    def _emit_safely(self, signal, *args) -> None:
+        """Worker-thread callback -> queued signal; silently dropped once the window is gone."""
+        if self._closing:
+            return
+        try:
+            signal.emit(*args)
+        except RuntimeError:          # window already destroyed
+            log.debug("late worker callback dropped")
+
+    def _start_prepare_polling(self) -> None:
+        if self._closing or self.current_page != PAGE_PREPARE:
+            return
+        self._prepare_entered_at = time.monotonic()
+        self._prepare_page.set_waiting(True)
+        self._poll_timer.start()
+        self.probe_connection_now()
+
+    def _stop_prepare_polling(self) -> None:
+        self._poll_timer.stop()
+        self._ready_timer.stop()
+        self._prepare_page.set_waiting(False)
+        run, self._probe_run = self._probe_run, None
+        self._probe_token = None            # a late result is ignored
+        if run is not None:
+            try:
+                run.cancel()
+            except Exception:  # noqa: BLE001
+                log.debug("connection probe cancel failed", exc_info=True)
+
+    def _on_poll_tick(self) -> None:
+        if self._closing or self.current_page != PAGE_PREPARE:
+            self._poll_timer.stop()
+            return
+        self.probe_connection_now()
+
+    def probe_connection_now(self) -> bool:
+        """One background connection check (single-flight). Returns False if not started."""
+        if self._closing or self.current_page != PAGE_PREPARE or self.is_probing:
+            return False
+        token = object()
+        try:
+            run = self._probe_factory(
+                on_finished=lambda status, t=token: self._emit_safely(self._probe_finished_sig, t, status))
+        except Exception:  # noqa: BLE001
+            log.exception("connection probe could not be created")
+            return False
+        self._probe_token = token
+        self._probe_run = run
+        try:
+            run.start()
+        except Exception:  # noqa: BLE001
+            log.exception("connection probe could not start")
+            self._probe_token = None
+            self._probe_run = None
+            return False
+        return True
+
+    def _on_probe_finished(self, token: object, status: object) -> None:
+        if token is not self._probe_token:
+            return                           # stale (page left, or superseded)
+        self._probe_token = None
+        self._probe_run = None
+        if self._closing or self.current_page != PAGE_PREPARE or not isinstance(status, ConnectionStatus):
+            return
+        self._connection = status
+        if status.env is not None and status.eu3_installed:
+            self._env = status.env
+        self._camera = status.camera
+        self._prepare_page.show_status(status)
+        self._refresh_env_ui()
+        if status.ready:
+            elapsed_ms = (time.monotonic() - self._prepare_entered_at) * 1000.0
+            if not self._ready_timer.isActive():
+                self._ready_timer.start(int(max(0.0, self._min_prepare_ms - elapsed_ms)))
+        else:
+            self._ready_timer.stop()
+
+    def _on_ready_timer(self) -> None:
+        if self._closing or self.current_page != PAGE_PREPARE:
+            return
+        if self._connection is not None and self._connection.ready:
+            self.start_compat_check(force_recheck=False)
+
+    def go_to_prepare(self) -> None:
+        """Back to '준비' (connect camera). Registration stays blocked until a new check passes."""
+        if self._closing:
+            return
+        self._abandon_compat_check()
+        self._compat_report = None
+        self._compat_from_record = False
+        self._connection = None
+        self._step_marks.clear()
+        self._prepare_page.show_status(None)
+        self._show_page(PAGE_PREPARE, STEP_PREPARE)
         self._refresh_env_ui()
         self._sync_controls_state()
+        self._start_prepare_polling()
+
+    def continue_without_camera(self) -> None:
+        """'카메라 없이 미리보기 · 저장만 하기' / '카메라 없이 편집만 하기' (fail-closed)."""
+        if self._closing:
+            return
+        self._abandon_compat_check()
+        if self.current_page == PAGE_PREPARE:
+            self._compat_report = None           # never checked: no registration
+        self.go_to_editor()
+
+    def go_to_editor(self) -> None:
+        self._show_page(PAGE_EDITOR, STEP_EDIT)
+        self._update_editor_banner()
+        self._refresh_env_ui()
+        self._sync_controls_state()
+
+    def _update_editor_banner(self) -> None:
+        content = compat_banner.content_for_editor(self._compat_report)
+        if content is None:
+            self._compat_banner.hide()
+            self._banner_holder.hide()
+        else:
+            self._compat_banner.show_content(content)
+            self._banner_holder.show()
+
+    # ------------------------------------------------------------------
+    # Page 1 '호환성 확인': background compatibility run (fail-closed)
+    # ------------------------------------------------------------------
+    @property
+    def is_checking(self) -> bool:
+        return self._compat_token is not None
+
+    def _default_run_factory(self, force_recheck: bool, on_progress, on_finished) -> CompatibilityRun:
+        return CompatibilityRun(cache=self._cache, force_recheck=force_recheck,
+                                on_progress=on_progress, on_finished=on_finished,
+                                autofill_source=self.observe_autofill_bytes,
+                                reuse_incompatible_record=True)
+
+    def observe_autofill_bytes(self) -> Optional[bytes]:
+        """PF3 bytes of the open document for the read-only check's file dialog autofill.
+
+        Called from the check's worker thread: reads one reference, never touches widgets.
+        None (a .cube or no document) -> the user picks any .pf3 once by hand.
+        """
+        doc = self._doc
+        if doc is None or not doc.is_pf3 or not doc.raw_bytes:
+            return None
+        return bytes(doc.raw_bytes)
+
+    def start_compat_check(self, force_recheck: bool = False) -> bool:
+        """Show '호환성 확인' and start one background check. Returns False if not started."""
+        if self._closing or self.is_checking:
+            return False
+        self._compat_report = None          # blocks registration until the new result arrives
+        self._compat_from_record = False
+        self._step_marks.pop(STEP_COMPAT, None)
+        self._show_page(PAGE_COMPAT, STEP_COMPAT)
+        self._compat_page.set_camera(self._camera)
+        token = object()
+        try:
+            run = self._compat_run_factory(
+                force_recheck=bool(force_recheck),
+                on_progress=lambda phase, t=token: self._emit_safely(self._compat_progress_sig, t, phase),
+                on_finished=lambda result, t=token: self._emit_safely(self._compat_finished_sig, t, result),
+            )
+        except Exception:  # noqa: BLE001 - fail-closed, nothing technical on screen
+            log.exception("compatibility run could not be created")
+            self._apply_compat_result(None)
+            return False
+        self._compat_token = token
+        self._compat_run = run
+        self._compat_page.show_checking(CheckPhase.DETECTING)
+        self._refresh_env_ui()
+        self._sync_controls_state()
+        try:
+            run.start()
+        except Exception:  # noqa: BLE001
+            log.exception("compatibility run could not start")
+            self._compat_token = None
+            self._compat_run = None
+            self._apply_compat_result(None)
+            return False
+        return True
+
+    def _abandon_compat_check(self) -> None:
+        """Leave a running check: cancel it (detach) and ignore its late result."""
+        run, self._compat_run = self._compat_run, None
+        if self._compat_token is None:
+            return
+        self._compat_token = None
+        if run is not None:
+            try:
+                run.cancel()
+            except Exception:  # noqa: BLE001
+                log.exception("compatibility cancel failed")
+            self._abandoned_runs = [r for r in self._abandoned_runs if not _run_finished(r)]
+            self._abandoned_runs.append(run)
+
+    def cancel_compat_check(self) -> None:
+        run = self._compat_run
+        if run is None or not self.is_checking:
+            return
+        self._compat_page.show_cancelling()
+        try:
+            run.cancel()                     # detaches from EOS Utility 3; result arrives as cancelled
+        except Exception:  # noqa: BLE001
+            log.exception("compatibility cancel failed")
+
+    def _on_compat_progress(self, token: object, phase: object) -> None:
+        if token is not self._compat_token or self._closing or not isinstance(phase, CheckPhase):
+            return
+        if self._compat_page.mode == "cancelling":
+            return
+        self._compat_page.show_checking(phase)
+        self._refresh_env_ui()
+
+    def _on_compat_finished(self, token: object, result: object) -> None:
+        if token is not self._compat_token:
+            return                           # stale run (superseded or window closing)
+        self._compat_token = None
+        self._compat_run = None
+        if self._closing:
+            return
+        self._apply_compat_result(result if isinstance(result, CompatibilityRunResult) else None)
+
+    def _apply_compat_result(self, result: Optional[CompatibilityRunResult]) -> None:
+        if result is not None and result.env is not None:
+            self._env = result.env
+        self._camera = result.camera if result is not None else None
+        report = result.report if result is not None else None
+        self._compat_report = report
+        self._compat_from_record = bool(result is not None and result.from_record)
+        self._compat_page.set_camera(self._camera, report)
+        compatible = bool(report is not None and report.can_register
+                          and report.status is CompatibilityStatus.COMPATIBLE)
+        if compatible and report.from_cache:
+            self._step_marks[STEP_COMPAT] = "skipped"
+            self._compat_page.show_skip()
+        elif compatible:
+            self._step_marks[STEP_COMPAT] = "verified"
+            self._compat_page.show_success()
+        else:
+            self._step_marks.pop(STEP_COMPAT, None)
+            self._compat_page.show_failure(report, from_record=self._compat_from_record)
+        self._set_active_step(STEP_COMPAT)
+        self._update_editor_banner()
+        self._refresh_env_ui()
+        self._sync_controls_state()
+
+    def _on_compat_advance(self) -> None:
+        """Auto-advance / [바로 이동]: only from a verified COMPATIBLE result."""
+        if self._closing or self.is_checking or self.current_page != PAGE_COMPAT:
+            return
+        if not (self._compat_report and self._compat_report.can_register):
+            return
+        self.go_to_editor()
+
+    def _on_compat_retry(self) -> None:
+        """[다시 확인] after a blocked result on '호환성 확인'."""
+        report = self._compat_report
+        if report is None or report.error_code in _RETRY_VIA_PREPARE:
+            self.go_to_prepare()             # connect / start EOS Utility 3 first
+            return
+        self.start_compat_check(force_recheck=report.status is CompatibilityStatus.INCOMPATIBLE)
+
+    def _on_recheck_clicked(self) -> None:
+        """Top [새로고침] / status pill: re-run whatever fits the current page."""
+        if self._closing or self.is_checking:
+            return
+        page = self.current_page
+        if page == PAGE_PREPARE:
+            self.probe_connection_now()
+            return
+        if page == PAGE_COMPAT and self._compat_page.mode == "failure":
+            self._on_compat_retry()
+            return
+        if self._compat_report and self._compat_report.can_register:
+            # Already compatible -> the user explicitly asks to verify again (bypass earlier result).
+            self.start_compat_check(force_recheck=True)
+            return
+        self.go_to_prepare()                 # no verified camera: connect / re-detect first
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if self._auto_check and not self._auto_check_started:
+            self._auto_check_started = True
+            QTimer.singleShot(0, self._start_prepare_polling)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._closing = True
+        self._poll_timer.stop()
+        self._ready_timer.stop()
+        self._prepare_page.set_waiting(False)
+        self._compat_page.stop_all()
+        probe, self._probe_run = self._probe_run, None
+        self._probe_token = None
+        run, self._compat_run = self._compat_run, None
+        self._compat_token = None
+        abandoned, self._abandoned_runs = self._abandoned_runs, []
+        if probe is not None:
+            try:
+                probe.cancel()
+                wait = getattr(probe, "wait", None)
+                if callable(wait):
+                    wait(PROBE_CLOSE_WAIT_SECONDS)
+            except Exception:  # noqa: BLE001
+                log.exception("connection probe cleanup on close failed")
+        if run is not None:
+            try:
+                run.cancel()                 # detach from EOS Utility 3 before the app exits
+                wait = getattr(run, "wait", None)
+                if callable(wait):
+                    wait(CLOSE_WAIT_SECONDS)
+            except Exception:  # noqa: BLE001
+                log.exception("compatibility cleanup on close failed")
+        for old in abandoned:
+            try:
+                wait = getattr(old, "wait", None)
+                if callable(wait):
+                    wait(CLOSE_WAIT_SECONDS)
+            except Exception:  # noqa: BLE001
+                log.exception("abandoned check cleanup on close failed")
+        super().closeEvent(event)
 
     def _on_save_pf3(self) -> None:
         if self._doc is None:
@@ -862,7 +1396,7 @@ class MainWindow(QMainWindow):
         CreditsDialog(self).exec()
 
     def _on_register_clicked(self) -> None:
-        if self._doc is None:
+        if self._doc is None or self.is_checking:
             return
         if not (self._compat_report and self._compat_report.can_register):
             self._show_error(
@@ -871,7 +1405,7 @@ class MainWindow(QMainWindow):
             return
         style_name = self._style_name_input.text().strip() or self._doc.style_name
         camera_model = self._compat_report.snapshot.camera_model
-        self._set_active_step(4)
+        self._set_active_step(STEP_REGISTER)
         dlg = RegisterDialog(
             doc=self._doc,
             adjustments=self._current_adjustments(),
@@ -880,7 +1414,7 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         dlg.exec()
-        self._set_active_step(3)
+        self._set_active_step(STEP_EDIT)
 
     # ------------------------------------------------------------------
     # Drag & Drop

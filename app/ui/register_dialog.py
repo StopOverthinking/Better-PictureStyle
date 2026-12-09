@@ -2,8 +2,10 @@
 
 Follows the approved neutral studio-dark + Canon red + icon-driven minimal-text style:
 - Phase 1: Select User Def. slot (1/2/3) + 3 compact icon safety checks + start CTA
-- Phase 2: Live EOS Utility 3 step checklist + 1-click prepared file folder button
-- Phase 3 (Done / Error): Clear completion badge, camera menu path, collapsible rollback guide
+- Phase 2: Prominent target slot + 3-step EOS Utility 3 checklist (the prepared file is typed
+  into EU3's file dialog automatically) + small manual helper (copy location / open folder)
+- Phase 3 (Done / Error): Clear completion badge, camera menu path, slot mismatch warning,
+  collapsible rollback guide
 """
 
 from __future__ import annotations
@@ -16,12 +18,15 @@ from typing import Optional
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from app.core import lut_math, strings_ko
-from app.core.registrar import RegistrationSession, RegistrationStage, RegistrationUpdate
+from app.core.registrar import (
+    AUTOFILL_FILLED, AUTOFILL_MANUAL, AUTOFILL_PRELOAD_FAILED, RegistrationSession, RegistrationStage,
+    RegistrationUpdate, registration_guide_step,
+)
 from app.ui.icons import svg_icon, svg_pixmap
 from app.ui.theme import PALETTE
 
@@ -93,6 +98,18 @@ QFrame#DoneBanner {{
     border-radius: 11px;
 }}
 
+QFrame#SlotChip {{
+    background-color: #2A191C;
+    border: 1.5px solid {PALETTE["accent"]};
+    border-radius: 11px;
+}}
+
+QFrame#MismatchBanner {{
+    background-color: #2B2412;
+    border: 1px solid #5C4A1E;
+    border-radius: 11px;
+}}
+
 QPushButton#LinkBtn {{
     background-color: transparent;
     color: {PALETTE["text_muted"]};
@@ -124,6 +141,12 @@ class _StepItem(QFrame):
         self._text.setWordWrap(True)
         lay.addWidget(self._text, stretch=1)
         self.set_state("pending")
+
+    def set_text(self, text: str) -> None:
+        self._text.setText(text)
+
+    def text(self) -> str:
+        return self._text.text()
 
     def set_state(self, state: str) -> None:
         if state == "done":
@@ -167,6 +190,8 @@ class RegisterDialog(QDialog):
         self._selected_slot = 1
         self._session: Optional[RegistrationSession] = None
         self._prepared_path: Optional[Path] = None
+        self._autofill_status: Optional[str] = None
+        self._finished_view = False
 
         self.setWindowTitle(strings_ko.REGISTER["dialog_title"])
         self.setFixedWidth(496)
@@ -319,7 +344,22 @@ class RegisterDialog(QDialog):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(12)
 
-        # 5-step visual checklist card
+        # Prominent target slot ("사용자 정의 N 에 등록합니다" + matching EU3 tab hint)
+        self._slot_chip = QFrame()
+        self._slot_chip.setObjectName("SlotChip")
+        sc_outer = QVBoxLayout(self._slot_chip)
+        sc_outer.setContentsMargins(13, 10, 13, 10)
+        sc_outer.setSpacing(3)
+        self._slot_lbl = QLabel()
+        self._slot_lbl.setStyleSheet(f"color: {PALETTE['text']}; font-size: 15px; font-weight: 700;")
+        sc_outer.addWidget(self._slot_lbl)
+        self._slot_hint_lbl = QLabel()
+        self._slot_hint_lbl.setWordWrap(True)
+        self._slot_hint_lbl.setStyleSheet(f"color: {PALETTE['text_muted']}; font-size: 11.5px;")
+        sc_outer.addWidget(self._slot_hint_lbl)
+        lay.addWidget(self._slot_chip)
+
+        # 3-step visual checklist card
         steps_card = QFrame()
         steps_card.setObjectName("DialogCard")
         sc_lay = QVBoxLayout(steps_card)
@@ -331,34 +371,14 @@ class RegisterDialog(QDialog):
             item = _StepItem(text)
             self._step_items.append(item)
             sc_lay.addWidget(item)
+
+        # Automatic file input status (under the steps)
+        self._autofill_lbl = QLabel(strings_ko.REGISTER["autofill_waiting"])
+        self._autofill_lbl.setWordWrap(True)
+        self._autofill_lbl.setContentsMargins(11, 2, 11, 2)
+        sc_lay.addWidget(self._autofill_lbl)
         lay.addWidget(steps_card)
-
-        # Prepared file quick-open chip (shown once file is prepared)
-        self._file_bar = QFrame()
-        self._file_bar.setObjectName("FileChip")
-        self._file_bar.setFixedHeight(44)
-        self._file_bar.setVisible(False)
-        fb_lay = QHBoxLayout(self._file_bar)
-        fb_lay.setContentsMargins(11, 8, 8, 8)
-        fb_lay.setSpacing(8)
-        f_ic = QLabel()
-        f_ic.setPixmap(svg_pixmap("folder", PALETTE["text_muted"], 15))
-        f_ic.setFixedSize(16, 16)
-        fb_lay.addWidget(f_ic)
-
-        self._prepared_lbl = QLabel()
-        self._prepared_lbl.setStyleSheet(f"color: {PALETTE['text']}; font-size: 12px; font-weight: 600;")
-        fb_lay.addWidget(self._prepared_lbl, stretch=1)
-
-        open_dir_btn = QPushButton()
-        open_dir_btn.setObjectName("IconBtn")
-        open_dir_btn.setIcon(svg_icon("external", PALETTE["text_muted"], 15))
-        open_dir_btn.setIconSize(QSize(15, 15))
-        open_dir_btn.setFixedSize(26, 26)
-        open_dir_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        open_dir_btn.clicked.connect(self._reveal_prepared_file)
-        fb_lay.addWidget(open_dir_btn)
-        lay.addWidget(self._file_bar)
+        self._set_autofill_text(None)
 
         # Done banner (hidden until DONE)
         self._done_banner = QFrame()
@@ -376,6 +396,23 @@ class RegisterDialog(QDialog):
         self._done_lbl.setStyleSheet(f"color: {PALETTE['text']}; font-size: 12.5px; font-weight: 600;")
         d_lay.addWidget(self._done_lbl, stretch=1)
         lay.addWidget(self._done_banner)
+
+        # Slot mismatch warning (DONE, but EU3 wrote a different User Def. slot)
+        self._mismatch_banner = QFrame()
+        self._mismatch_banner.setObjectName("MismatchBanner")
+        self._mismatch_banner.setVisible(False)
+        m_lay = QHBoxLayout(self._mismatch_banner)
+        m_lay.setContentsMargins(12, 10, 12, 10)
+        m_lay.setSpacing(9)
+        m_ic = QLabel()
+        m_ic.setPixmap(svg_pixmap("warn", PALETTE["warn_text"], 16))
+        m_ic.setFixedSize(16, 16)
+        m_lay.addWidget(m_ic, alignment=Qt.AlignmentFlag.AlignTop)
+        self._mismatch_lbl = QLabel()
+        self._mismatch_lbl.setWordWrap(True)
+        self._mismatch_lbl.setStyleSheet(f"color: {PALETTE['warn_text']}; font-size: 12px; line-height: 1.35;")
+        m_lay.addWidget(self._mismatch_lbl, stretch=1)
+        lay.addWidget(self._mismatch_banner)
 
         # Error banner (hidden unless FAILED)
         self._err_banner = QFrame()
@@ -415,6 +452,46 @@ class RegisterDialog(QDialog):
             rb_lay.addWidget(rl)
         lay.addWidget(self._rollback_box)
 
+        # Small bottom helper for picking the prepared file by hand (copy location / open folder)
+        self._file_bar = QFrame()
+        self._file_bar.setObjectName("FileChip")
+        self._file_bar.setVisible(False)
+        fb_outer = QVBoxLayout(self._file_bar)
+        fb_outer.setContentsMargins(10, 6, 6, 6)
+        fb_outer.setSpacing(3)
+        self._file_hint_lbl = QLabel(strings_ko.REGISTER["prepared_file_hint"])
+        self._file_hint_lbl.setWordWrap(True)
+        self._file_hint_lbl.setStyleSheet(f"color: {PALETTE['text_dim']}; font-size: 11px;")
+        fb_outer.addWidget(self._file_hint_lbl)
+        fb_lay = QHBoxLayout()
+        fb_lay.setSpacing(6)
+        fb_outer.addLayout(fb_lay)
+        f_ic = QLabel()
+        f_ic.setPixmap(svg_pixmap("folder", PALETTE["text_dim"], 13))
+        f_ic.setFixedSize(14, 14)
+        fb_lay.addWidget(f_ic)
+
+        self._prepared_lbl = QLabel()
+        self._prepared_lbl.setStyleSheet(f"color: {PALETTE['text_muted']}; font-size: 11px; font-weight: 600;")
+        fb_lay.addWidget(self._prepared_lbl, stretch=1)
+
+        self._copy_btn = QPushButton(strings_ko.REGISTER["button_copy_location"])
+        self._copy_btn.setObjectName("LinkBtn")
+        self._copy_btn.setIcon(svg_icon("file_text", PALETTE["text_muted"], 13))
+        self._copy_btn.setIconSize(QSize(13, 13))
+        self._copy_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._copy_btn.clicked.connect(self._copy_prepared_location)
+        fb_lay.addWidget(self._copy_btn)
+
+        self._open_dir_btn = QPushButton(strings_ko.REGISTER["button_open_folder"])
+        self._open_dir_btn.setObjectName("LinkBtn")
+        self._open_dir_btn.setIcon(svg_icon("external", PALETTE["text_muted"], 13))
+        self._open_dir_btn.setIconSize(QSize(13, 13))
+        self._open_dir_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._open_dir_btn.clicked.connect(self._reveal_prepared_file)
+        fb_lay.addWidget(self._open_dir_btn)
+        lay.addWidget(self._file_bar)
+
         # Bottom action button (Cancel during progress -> OK when finished)
         self._progress_close_btn = QPushButton(strings_ko.APP["button_cancel"])
         self._progress_close_btn.setObjectName("SecondaryBtn")
@@ -435,7 +512,20 @@ class RegisterDialog(QDialog):
         self._rollback_box.setVisible(checked)
         prefix = "▾ " if checked else "▸ "
         self._rollback_toggle.setText(prefix + strings_ko.REGISTER["rollback_title"])
-        self.adjustSize()
+        self._fit_height()
+
+    def _fit_height(self) -> None:
+        """Grow/shrink to the wrapped text height (adjustSize() ignores height-for-width)."""
+        lay = self.layout()
+        if lay is None:
+            return
+        lay.activate()
+        width = self.width()
+        height = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else -1
+        if height <= 0:
+            height = lay.totalSizeHint().height()
+        self.setMinimumHeight(height)
+        self.resize(width, height)
 
     def _set_step_progress(self, active_index: int, all_done: bool = False) -> None:
         for idx, item in enumerate(self._step_items):
@@ -446,12 +536,38 @@ class RegisterDialog(QDialog):
             else:
                 item.set_state("pending")
 
+    @staticmethod
+    def _slot_name(slot: int) -> str:
+        return strings_ko.REGISTER["slot_names"][slot - 1]
+
+    def _show_target_slot(self, slot: int) -> None:
+        if slot not in (1, 2, 3):
+            return
+        self._slot_lbl.setText(strings_ko.REGISTER["slot_target"].format(slot=self._slot_name(slot)))
+        self._slot_hint_lbl.setText(strings_ko.REGISTER["slot_target_hint"].format(number=slot))
+        for item, template in zip(self._step_items, strings_ko.REGISTER["guide_steps"]):
+            item.set_text(template.format(number=slot))
+
+    def _set_autofill_text(self, status: Optional[str]) -> None:
+        texts = {
+            AUTOFILL_FILLED: ("autofill_done", PALETTE["ok"]),
+            AUTOFILL_MANUAL: ("autofill_manual", PALETTE["warn_text"]),
+            AUTOFILL_PRELOAD_FAILED: ("autofill_preload_failed", PALETTE["warn_text"]),
+        }
+        key, color = texts.get(status, ("autofill_waiting", PALETTE["text_muted"]))
+        self._autofill_lbl.setText(strings_ko.REGISTER[key])
+        self._autofill_lbl.setStyleSheet(f"color: {color}; font-size: 11.5px;")
+        self._autofill_status = status
+
     def _start_registration(self) -> None:
         self._stack.setCurrentIndex(1)
         self._err_banner.setVisible(False)
         self._done_banner.setVisible(False)
+        self._mismatch_banner.setVisible(False)
+        self._show_target_slot(self._selected_slot)
+        self._set_autofill_text(None)
         self._set_step_progress(0)
-        self.adjustSize()
+        self._fit_height()
 
         self._session = RegistrationSession(
             doc=self._doc,
@@ -467,32 +583,51 @@ class RegisterDialog(QDialog):
         self._stack.setCurrentIndex(1)
         self._apply_session_update(update)
 
+    def visible_step_index(self) -> int:
+        """Index of the highlighted user step (len(steps) when all are done)."""
+        for idx, item in enumerate(self._step_items):
+            if item.objectName() == "StepRowActive":
+                return idx
+        return len(self._step_items)
+
     def _apply_session_update(self, upd: RegistrationUpdate) -> None:
+        if self._finished_view:
+            return                                   # the result view never changes again
+        if upd.slot in (1, 2, 3):
+            self._show_target_slot(upd.slot)
         if upd.prepared_path is not None:
             self._prepared_path = upd.prepared_path
             self._prepared_lbl.setText(upd.prepared_path.name)
             self._file_bar.setVisible(True)
 
         stage = upd.stage
-        if stage == RegistrationStage.PREPARING:
-            self._set_step_progress(0)
-        elif stage == RegistrationStage.WAITING_EU3_FILE:
-            self._set_step_progress(1)
-        elif stage == RegistrationStage.COMPILED_WAIT_OK:
-            self._set_step_progress(3)
-        elif stage == RegistrationStage.REGISTERING:
-            self._set_step_progress(3)
+        if stage not in (RegistrationStage.DONE, RegistrationStage.FAILED, RegistrationStage.CANCELLED):
+            step = registration_guide_step(stage)
+            self._set_step_progress(step)
+            self._autofill_lbl.setVisible(step == 0)
+            self._set_autofill_text(upd.autofill)
         elif stage == RegistrationStage.DONE:
+            self._finished_view = True
             self._file_bar.setVisible(False)
-            self._set_step_progress(4, all_done=True)
-            slot_name = strings_ko.REGISTER["slot_names"][self._selected_slot - 1]
-            self._done_lbl.setText(strings_ko.REGISTER["done"].format(slot=slot_name))
+            self._autofill_lbl.setVisible(False)
+            self._set_step_progress(len(self._step_items), all_done=True)
+            slot = upd.registered_slot if upd.registered_slot in (1, 2, 3) else upd.slot
+            if slot not in (1, 2, 3):
+                slot = self._selected_slot
+            self._done_lbl.setText(strings_ko.REGISTER["done"].format(slot=self._slot_name(slot)))
             self._done_banner.setVisible(True)
+            if upd.slot_mismatch:
+                self._mismatch_lbl.setText(strings_ko.REGISTER["slot_mismatch"].format(
+                    requested=self._slot_name(upd.slot), actual=self._slot_name(upd.registered_slot)))
+                self._mismatch_banner.setVisible(True)
+                self._rollback_toggle.setChecked(True)
             self._progress_close_btn.setText(strings_ko.APP["button_ok"])
             self._progress_close_btn.setObjectName("PrimaryBtn")
             self._progress_close_btn.style().unpolish(self._progress_close_btn)
             self._progress_close_btn.style().polish(self._progress_close_btn)
         elif stage == RegistrationStage.FAILED:
+            self._finished_view = True
+            self._autofill_lbl.setVisible(False)
             self._err_lbl.setText(strings_ko.error_message(upd.error_code or "register_failed"))
             self._err_banner.setVisible(True)
             self._rollback_toggle.setChecked(True)
@@ -500,7 +635,16 @@ class RegisterDialog(QDialog):
         elif stage == RegistrationStage.CANCELLED:
             self.reject()
             return
-        self.adjustSize()
+        self._fit_height()
+
+    def _copy_prepared_location(self) -> None:
+        """Copy the prepared file's location for EOS Utility 3's file dialog (not shown on screen)."""
+        if not (self._prepared_path and self._prepared_path.exists()):
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(str(self._prepared_path))
+            self._file_hint_lbl.setText(strings_ko.REGISTER["copy_location_done"])
 
     def _reveal_prepared_file(self) -> None:
         if self._prepared_path and self._prepared_path.exists():

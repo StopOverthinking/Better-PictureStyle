@@ -243,8 +243,9 @@ class EnvironmentAndMappingTest(CacheTestBase):
         not_ready = RuntimeError("EOS Utility 3 was not ready")
         self.assertEqual(classify_probe_exception(not_ready, attached=False).reason_code,
                          "eos_utility_not_running")
+        # Attached but never ready: EU3 runs, its registration window was not used yet.
         self.assertEqual(classify_probe_exception(not_ready, attached=True).reason_code,
-                         "camera_not_connected")
+                         "eos_utility_not_ready")
 
     def test_unusable_message_mentions_verified_version(self):
         self.assertIn(VERIFIED, strings_ko.error_message("canon_software_unusable"),

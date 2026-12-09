@@ -24,7 +24,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Callable, Optional
 
-RULE_VERSION = 1
+# 2: EOS R50 V direct 33^3 registration size accepted (with compiler-path confirmation);
+#    every rule-1 entry (including the earlier R50 V "incompatible" record) is discarded.
+RULE_VERSION = 2
 
 APP_DIR_NAME = "BetterPictureStyle"
 ENV_APP_DATA_DIR = "BPS_APP_DATA_DIR"

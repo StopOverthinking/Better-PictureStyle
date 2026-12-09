@@ -25,6 +25,7 @@ BANNED_REGEXES = (
 BANNED_TERMS = (
     "EdsCFParse", "EDSDK", "DPP4Lib", ".dll", "Frida", "frida", "hook", "후킹",
     "carrier", "offset", "오프셋", "vtable", "434,511", "434511", "SHA-256", "sha256",
+    "full33", "compilerPath", "431616", "431,616", "83076", "83,076", "16744", "16,744",
     "traceback", "WinError", "SysWOW64", "C:\\", "D:\\",
     # Internal module / folder names that must never reach the UI (docs/product-direction.md §3.3).
     "DLL", "vendor", "camera_install", "eos_hook",

@@ -166,6 +166,13 @@ _SVGS: dict[str, str] = {
         '<line x1="10" y1="14" x2="21" y2="3"/>'
         "</svg>"
     ),
+    "skip": (
+        '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.9" '
+        'stroke-linecap="round" stroke-linejoin="round">'
+        '<polygon points="5 5 14 12 5 19 5 5"/>'
+        '<line x1="18.5" y1="5" x2="18.5" y2="19"/>'
+        "</svg>"
+    ),
     "usb": (
         '<svg viewBox="0 0 24 24" fill="none" stroke="{color}" stroke-width="1.8" '
         'stroke-linecap="round" stroke-linejoin="round">'
