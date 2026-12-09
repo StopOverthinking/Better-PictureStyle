@@ -99,6 +99,24 @@ template\_work\.venv\Scripts\python.exe template\_work\scripts\build_track_b_rel
 
 ---
 
+## 출처 및 기반 프로젝트 (Credits & Attribution)
+
+이 프로젝트는 **[LvClFER/Lut-to-Canon-Picture-Style](https://github.com/LvClFER/Lut-to-Canon-Picture-Style) (Canon Style Studio, 저작자 `LvClFER`)** 의 코드를 기반으로 일부 기능을 구현했습니다. 원작자께 감사드립니다.
+
+| 구분 | 경로 | 내용 |
+|---|---|---|
+| 원본 기반 | `studio/` | Canon Style Studio 원본 저장소 스냅샷 (레거시 / 참고 보관, 출처 · 수정 기록: [`studio/NOTICE.md`](studio/NOTICE.md), [`studio/UPSTREAM_INFO.md`](studio/UPSTREAM_INFO.md)) |
+| 원본 기반 | `studio/camera_install/` | 원본의 카메라 등록 모듈. Track A 앱이 등록 단계에서 사용하고 EXE 에 함께 번들 |
+| 원본 기반 | `template/_work/vendor/` | 원본 엔진 모듈 6개 사본(PF3 직렬화 · DPP4Lib 렌더 등), Track B 가 사용 ([`template/_work/vendor/NOTICE.md`](template/_work/vendor/NOTICE.md)) |
+| 독자 개발 | `app/` | Track A 간편 조정 · 등록 앱(Better Picture Style), 호환성 검증 · 로컬 캐시 체계, 단일 EXE 빌드 · 감사 |
+| 독자 개발 | `template/_work/scripts/` | Track B 33³ LUT 실사 보정 파이프라인(정합 · T 추정 · LUT 피팅 · PF3 빌드 · 사전 검증 · 패키징) |
+
+- 원본 저장소에는 별도의 오픈소스 `LICENSE` 파일이 명시되어 있지 않습니다. 원본 코드의 권리는 원작자에게 있으며,
+  원작자께서 라이선스 조건 지정 · 변경 또는 제거를 요청하시면 즉시 그에 따라 조치하겠습니다.
+- 원본 기반 코드의 상세 출처 · 수정 여부와 서드파티 오픈소스 라이선스는 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 를 참고하세요.
+
+---
+
 이 프로젝트는 Canon Inc. 및 Adobe Inc. 와 관련 없는 독립적인 비공식 오픈소스 프로젝트입니다.
 Canon, EOS, Picture Style, Lightroom 등 모든 상표는 각 소유자의 자산입니다.
 Canon 소프트웨어(EOS Utility, Picture Style Editor 등)는 사용자가 공식 경로로 별도 설치해 사용합니다.

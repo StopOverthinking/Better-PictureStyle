@@ -32,6 +32,7 @@
 
 - `UPSTREAM_INFO.md` (이 파일)
 - `requirements-lock.txt` — 원본 `.venv` 설치 패키지 스냅샷 (카메라 등록 도구용 `frida`/`capstone`/`pefile`)
+- `NOTICE.md` — 원본 출처 고지 (전체 고지는 루트 `THIRD_PARTY_NOTICES.md`)
 
 ## 이 저장소에서 수정한 upstream 파일
 

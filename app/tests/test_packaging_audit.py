@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,8 @@ class ResourcesTest(unittest.TestCase):
         self.assertEqual(resources.bundle_root(), REPO_ROOT)
         self.assertEqual(resources.samples_dir(), REPO_ROOT / "app" / "assets" / "samples")
         self.assertEqual(resources.icon_path(), REPO_ROOT / "app" / "assets" / "app_icon.ico")
+        self.assertEqual(resources.notices_path(), REPO_ROOT / "THIRD_PARTY_NOTICES.md")
+        self.assertTrue(resources.notices_path().is_file())
         env = {k: v for k, v in os.environ.items() if k != resources.ENV_STUDIO_DIR}
         with mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual(resources.camera_install_parent(), REPO_ROOT / "studio")
@@ -65,8 +68,19 @@ class ResourcesTest(unittest.TestCase):
             self.assertEqual(resources.bundle_root(), meipass)
             self.assertEqual(resources.samples_dir(), meipass / "app" / "assets" / "samples")
             self.assertEqual(resources.icon_path(), meipass / "app" / "assets" / "app_icon.ico")
+            self.assertEqual(resources.notices_path(), meipass / "THIRD_PARTY_NOTICES.md")
             self.assertEqual(resources.camera_install_parent(), meipass)
             self.assertEqual(registrar._studio_dir(), meipass)
+
+    def test_export_notices_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = resources.export_notices_copy(Path(tmp) / "out")
+            self.assertEqual(copy.name, resources.NOTICES_EXPORT_NAME)
+            self.assertEqual(copy.suffix, ".txt")
+            self.assertEqual(copy.read_bytes(), resources.notices_path().read_bytes())
+            with mock.patch.object(resources, "bundle_root", return_value=Path(tmp) / "empty"):
+                with self.assertRaises(FileNotFoundError):
+                    resources.export_notices_copy(Path(tmp) / "out")
 
     def test_frozen_requires_meipass(self):
         with mock.patch.object(sys, "frozen", True, create=True):
@@ -131,8 +145,16 @@ class AuditRulesTest(unittest.TestCase):
             toc = build / "BetterPictureStyle" / "PKG-00.toc"
             toc.write_text("[('app\\\\assets\\\\samples\\\\sample_a.jpg', 'C:\\\\src\\\\sample_a.jpg', 'DATA')]",
                            encoding="utf-8")
+            no_notice = build_exe.audit_build(dist, build)
+            self.assertFalse(no_notice["ok"])
+            self.assertEqual(no_notice["violations"], [])
+            self.assertEqual(no_notice["required_entries_missing"], ["THIRD_PARTY_NOTICES.md"])
+            toc.write_text("[('app\\\\assets\\\\samples\\\\sample_a.jpg', 'C:\\\\src\\\\sample_a.jpg', 'DATA'),"
+                           " ('THIRD_PARTY_NOTICES.md', 'C:\\\\src\\\\THIRD_PARTY_NOTICES.md', 'DATA')]",
+                           encoding="utf-8")
             clean = build_exe.audit_build(dist, build)
             self.assertTrue(clean["ok"], clean)
+            self.assertEqual(clean["required_entries_missing"], [])
             self.assertTrue((build / build_exe.AUDIT_FILE).is_file())
             toc.write_text("[('EdsCFParse.dll', 'C:\\\\Canon\\\\EdsCFParse.dll', 'BINARY'),"
                            " ('SKILL.md', 'skills\\\\SKILL.md', 'DATA')]", encoding="utf-8")
@@ -160,6 +182,8 @@ class AuditRulesTest(unittest.TestCase):
         data = [args[i + 1] for i, a in enumerate(args) if a == "--add-data"]
         sources = [d.split(os.pathsep)[0] for d in data]
         self.assertEqual(build_exe.audit_entries(sources), [], "a forbidden file is scheduled for bundling")
+        self.assertIn(f"{build_exe.NOTICES_SRC}{os.pathsep}.", data, "attribution notice not bundled at root")
+        self.assertIsNone(build_exe.classify_entry("THIRD_PARTY_NOTICES.md"))
         bundled_names = {Path(s).name for s in sources if "camera_install" in s}
         self.assertEqual(bundled_names, set(build_exe.CAMERA_INSTALL_FILES))
         for src in sources:
@@ -218,8 +242,31 @@ class UserGuideWordingTest(unittest.TestCase):
         hits = [term for term in BANNED_TERMS if term in text]
         hits += [m.group(0) for regex in BANNED_REGEXES for m in regex.finditer(text)]
         self.assertEqual(hits, [])
-        for section in ("준비물", "EOS Utility 3", "사용 순서", ".cube", "되돌리기", "문제 신고용 파일"):
+        for section in ("준비물", "EOS Utility 3", "사용 순서", ".cube", "되돌리기", "문제 신고용 파일",
+                        "출처 및 오픈소스 고지", "LvClFER/Lut-to-Canon-Picture-Style", "THIRD_PARTY_NOTICES.md"):
             self.assertIn(section, text)
+
+
+class ThirdPartyNoticesTest(unittest.TestCase):
+    """Root THIRD_PARTY_NOTICES.md covers the upstream project and every Track A dependency."""
+
+    def test_notices_content(self):
+        text = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for token in ("https://github.com/LvClFER/Lut-to-Canon-Picture-Style", "LvClFER",
+                      "no explicit LICENSE file", "studio/camera_install/", "template/_work/vendor/"):
+            self.assertIn(token, text, token)
+        for name in build_exe.CAMERA_INSTALL_FILES:
+            self.assertIn(f"`{name}`", text, name)
+        lowered = text.lower()
+        req = (APP_DIR / "requirements.txt").read_text(encoding="utf-8")
+        for line in req.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            pkg = re.split(r"[<>=!~\[ ]", line, maxsplit=1)[0]
+            with self.subTest(package=pkg):
+                self.assertIn(pkg.lower(), lowered)
+        self.assertEqual([p.pattern for p in build_exe.BRAND_PATTERNS if p.search(text)], [])
 
 
 class ExeSmokeTest(unittest.TestCase):

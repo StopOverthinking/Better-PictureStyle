@@ -26,6 +26,8 @@ BANNED_TERMS = (
     "EdsCFParse", "EDSDK", "DPP4Lib", ".dll", "Frida", "frida", "hook", "후킹",
     "carrier", "offset", "오프셋", "vtable", "434,511", "434511", "SHA-256", "sha256",
     "traceback", "WinError", "SysWOW64", "C:\\", "D:\\",
+    # Internal module / folder names that must never reach the UI (docs/product-direction.md §3.3).
+    "DLL", "vendor", "camera_install", "eos_hook",
 )
 HANGUL = re.compile(r"[\uac00-\ud7a3]")
 SENTENCE_END = (".", "!", "?", "요", "다")
@@ -67,7 +69,7 @@ class UiPrivacyTest(unittest.TestCase):
         strings = user_facing_strings()
         self.assertGreater(len(strings), 50, "collector found suspiciously few UI strings")
         paths = {path.split("[", 1)[0] for path, _ in strings}
-        for section in ("APP", "FILE", "REGISTER", "ERRORS"):
+        for section in ("APP", "FILE", "REGISTER", "ERRORS", "CREDITS"):
             self.assertIn(section, paths)
 
     def test_no_banned_terms(self):

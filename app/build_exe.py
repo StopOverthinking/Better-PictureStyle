@@ -6,8 +6,9 @@ Usage (from the repository root):
 
 The audit fails (exit 1) when any Canon DLL, picture style (.pf3/.pf2), colour
 profile (.icc/.icm), camera RAW (.cr2/.cr3/.crw), commercial preset brand name,
-Track B document or excluded studio module is found in the bundle, or when there
-is nothing to audit. Result: app/build/packaging_audit.json
+Track B document or excluded studio module is found in the bundle, when a required
+entry (the THIRD_PARTY_NOTICES.md attribution notice) is missing, or when there is
+nothing to audit. Result: app/build/packaging_audit.json
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ AUDIT_FILE = "packaging_audit.json"
 CAMERA_INSTALL_DIR = REPO_ROOT / "studio" / "camera_install"
 CAMERA_INSTALL_FILES = ("__init__.py", "eos_hook.py", "rp_payload.py", "rp_assets.py",
                         "dynamic_camera_agent.js")
+# Attribution / third-party notice bundled at the EXE root (read via app.core.resources.notices_path()).
+NOTICES_SRC = REPO_ROOT / "THIRD_PARTY_NOTICES.md"
+REQUIRED_BUNDLE_ENTRIES = ("THIRD_PARTY_NOTICES.md",)
 
 EXCLUDED_MODULES = (
     "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick",
@@ -147,6 +151,12 @@ def entries_from_exe(exe: Path) -> list[str]:
     return [str(n) for n in names]
 
 
+def missing_required_entries(entries: Iterable[str]) -> list[str]:
+    """Required bundle entries (bundle-root relative) not found among ``entries``."""
+    present = {_normalize(e).lower() for e in entries}
+    return [req for req in REQUIRED_BUNDLE_ENTRIES if req.lower() not in present]
+
+
 def audit_build(dist_dir: Path = DIST_DIR, build_dir: Path = BUILD_DIR) -> dict:
     dist_dir, build_dir = Path(dist_dir), Path(build_dir)
     entries: list[str] = []
@@ -166,13 +176,15 @@ def audit_build(dist_dir: Path = DIST_DIR, build_dir: Path = BUILD_DIR) -> dict:
         sources.append("toc")
         entries.extend(toc_entries)
     violations = audit_entries(entries)
+    missing = missing_required_entries(entries)
     result = {
         "exe": str((dist_dir / f"{EXE_NAME}.exe").relative_to(REPO_ROOT))
         if (dist_dir / f"{EXE_NAME}.exe").is_file() and dist_dir.is_relative_to(REPO_ROOT) else None,
         "sources": sources,
         "entry_count": len(entries),
         "violations": violations,
-        "ok": bool(entries) and not violations,
+        "required_entries_missing": missing,
+        "ok": bool(entries) and not violations and not missing,
     }
     try:
         build_dir.mkdir(parents=True, exist_ok=True)
@@ -209,6 +221,9 @@ def pyinstaller_args() -> list[str]:
         if not src.is_file():
             raise SystemExit(f"missing registration file: {src.relative_to(REPO_ROOT)}")
         args += _add_data(src, "camera_install")   # loaded from source at runtime (resources.py)
+    if not NOTICES_SRC.is_file():
+        raise SystemExit(f"missing attribution notice: {NOTICES_SRC.relative_to(REPO_ROOT)}")
+    args += _add_data(NOTICES_SRC, ".")             # resources.notices_path() -> bundle root
     for module in HIDDEN_IMPORTS:
         args += ["--hidden-import", module]
     for module in EXCLUDED_MODULES:
@@ -235,6 +250,8 @@ def main(argv: list[str] | None = None) -> int:
     result = audit_build(DIST_DIR, BUILD_DIR)
     for item in result["violations"]:
         print(f"FORBIDDEN [{item['rule']}]: {item['entry']}", file=sys.stderr)
+    for entry in result["required_entries_missing"]:
+        print(f"MISSING required bundle entry: {entry}", file=sys.stderr)
     if not result["entry_count"]:
         print("nothing to audit: build output not found", file=sys.stderr)
     print(f"audit {'PASSED' if result['ok'] else 'FAILED'}: {result['entry_count']} entries, "

@@ -526,6 +526,8 @@ class B4PackagingSeparationTest(unittest.TestCase):
             with zipfile.ZipFile(out_zip) as zf:
                 names = zf.namelist()
             self.assertIn("release_assets_sha256.json", names)
+            for notice in ("THIRD_PARTY_NOTICES.md", "template/_work/vendor/NOTICE.md"):
+                self.assertIn(notice, names)
             for sub, extra in (("renders", pkg_b.BASELINE_RENDER_FILES), ("ref_pf3", ()),
                                ("cache/aligned", pkg_b.BASELINE_ALIGNED_FILES)):
                 inside = sorted(n for n in names if n.startswith(f"template/_work/{sub}/"))
@@ -797,6 +799,61 @@ class B6BundledBaselineTest(unittest.TestCase):
                     "template/_work/ref_pf3/runtime_Standard.pf3", "template/_work/pf3/MyFilm_v1_LUT.pf3",
                     ".setup_download/x.tif"):
             self.assertTrue(ignored(rel), rel)
+
+
+class B7AttributionNoticesTest(unittest.TestCase):
+    """Upstream (LvClFER/Lut-to-Canon-Picture-Style) attribution and third-party license notices."""
+
+    UPSTREAM_URL = "https://github.com/LvClFER/Lut-to-Canon-Picture-Style"
+
+    def test_notices_are_required_release_entries(self):
+        for entry in ("THIRD_PARTY_NOTICES.md", "template/_work/vendor/NOTICE.md"):
+            self.assertIn(entry, pkg_b.REQUIRED_ENTRIES)
+            self.assertIsNone(pkg_b.classify_track_b_entry(entry), entry)
+        self.assertIn("THIRD_PARTY_NOTICES.md", pkg_b.ROOT_FILES)
+
+    def test_vendor_notice_covers_every_vendor_module(self):
+        vendor = WORK_DIR / "vendor"
+        text = (vendor / "NOTICE.md").read_text(encoding="utf-8")
+        self.assertIn(self.UPSTREAM_URL, text)
+        self.assertIn("LvClFER", text)
+        self.assertIn("THIRD_PARTY_NOTICES.md", text)
+        modules = sorted(p.name for p in vendor.glob("*.py"))
+        self.assertEqual(len(modules), 6, modules)
+        for name in modules:
+            self.assertIn(f"`{name}`", text, name)
+
+    def test_third_party_notices_cover_upstream_and_track_b_requirements(self):
+        text = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        for token in (self.UPSTREAM_URL, "LvClFER", "no explicit LICENSE file", "studio/",
+                      "studio/camera_install/", "template/_work/vendor/"):
+            self.assertIn(token, text, token)
+        for name in sorted(p.name for p in (WORK_DIR / "vendor").glob("*.py")):
+            self.assertIn(f"`{name}`", text, name)
+        req = (WORK_DIR / "requirements.txt").read_text(encoding="utf-8")
+        lowered = text.lower()
+        for line in req.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            pkg, _, version = line.partition("==")
+            with self.subTest(package=pkg):
+                self.assertIn(pkg.strip().lower(), lowered)
+                self.assertIn(version.strip(), text)
+
+    def test_notices_free_of_personal_paths_and_brand_names(self):
+        for path in (REPO_ROOT / "THIRD_PARTY_NOTICES.md", WORK_DIR / "vendor" / "NOTICE.md"):
+            text = path.read_text(encoding="utf-8")
+            hits = pkg_b.scan_text_for_personal_paths(str(path), text) + pkg_b.scan_text_for_brand_names(str(path), text)
+            self.assertEqual(hits, [], path.name)
+
+    def test_readme_credits_section_links_notices(self):
+        text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("## 출처 및 기반 프로젝트 (Credits & Attribution)", text)
+        section = text.split("## 출처 및 기반 프로젝트 (Credits & Attribution)", 1)[1]
+        for token in (self.UPSTREAM_URL, "(THIRD_PARTY_NOTICES.md)", "`studio/`", "`studio/camera_install/`",
+                      "`template/_work/vendor/`", "`app/`", "`template/_work/scripts/`"):
+            self.assertIn(token, section, token)
 
 
 if __name__ == "__main__":

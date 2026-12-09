@@ -28,6 +28,7 @@ from app.core import diagnostics, lut_math, resources, strings_ko
 from app.core.compat_cache import CompatibilityCache, CompatibilityStatus
 from app.core.env_detect import CanonEnvironment, discover_canon_environment
 from app.core.registrar import CompatibilityChecker, CompatibilityReport
+from app.ui.credits_dialog import CreditsDialog
 from app.ui.icons import svg_icon, svg_pixmap
 from app.ui.register_dialog import RegisterDialog
 from app.ui.theme import PALETTE, STYLESHEET
@@ -393,6 +394,18 @@ class MainWindow(QMainWindow):
         diag_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         diag_btn.clicked.connect(self._on_create_diagnostics)
         lay.addWidget(diag_btn)
+
+        self._credits_btn = QPushButton(" " + strings_ko.CREDITS["button"])
+        self._credits_btn.setObjectName("IconBtn")
+        self._credits_btn.setIcon(svg_icon("info", PALETTE["text_muted"], 14))
+        self._credits_btn.setIconSize(QSize(14, 14))
+        self._credits_btn.setStyleSheet(
+            f"color: {PALETTE['text_muted']}; font-size: 11.5px; padding: 4px 9px;"
+        )
+        self._credits_btn.setToolTip(strings_ko.CREDITS["tooltip"])
+        self._credits_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._credits_btn.clicked.connect(self._on_show_credits)
+        lay.addWidget(self._credits_btn)
         return self._env_drawer
 
     @staticmethod
@@ -844,6 +857,9 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:  # noqa: BLE001
             self._show_error(lut_math.user_error_key(exc))
+
+    def _on_show_credits(self) -> None:
+        CreditsDialog(self).exec()
 
     def _on_register_clicked(self) -> None:
         if self._doc is None:

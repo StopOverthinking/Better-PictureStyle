@@ -8,6 +8,8 @@ Usage (from repository root or template/_work/scripts):
 Guarantees (docs/product-direction.md §4.1 & §6.2 B4):
   - Bundles ONLY Track B documents (AGENTS.md is the single agent entry document), skills, template docs + Hald pair,
     scripts, tests, vendor wrappers, setup.ps1 and release_assets_sha256.json.
+  - Always ships the attribution notices: THIRD_PARTY_NOTICES.md (root) and template/_work/vendor/NOTICE.md
+    (vendor modules are based on LvClFER/Lut-to-Canon-Picture-Style); both are required entries.
   - Template photos: exactly the bundled baseline set (BASELINE_IDS: RAW + sidecars, DPP4Lib renders, aligned Adobe
     reference caches) plus HaldCLUT_AdobeStandard.tif. Any other RAW / sidecar / TIFF export, the large
     <ID>_AdobeStandard.tif release assets and <ID>_AdobeStandard.CR3 copies (setup.ps1 restores both), target exports,
@@ -44,6 +46,7 @@ DEFAULT_AUDIT_NAME = "track_b_packaging_audit.json"
 ROOT_FILES = (
     "AGENTS.md",  # the single agent entry document for every coding agent
     "README.md",
+    "THIRD_PARTY_NOTICES.md",  # upstream attribution + third-party licenses (required)
     "setup.ps1",
     "release_assets_sha256.json",
     ".gitignore",
@@ -77,6 +80,7 @@ _BASELINE_LOWER = frozenset(e.lower() for e in BASELINE_ENTRIES)
 # Minimum contract entries that MUST exist in every Track B ZIP.
 REQUIRED_ENTRIES = (
     "AGENTS.md",
+    "THIRD_PARTY_NOTICES.md",
     "setup.ps1",
     "release_assets_sha256.json",
     "docs/product-direction.md",
@@ -94,6 +98,7 @@ REQUIRED_ENTRIES = (
     "template/_work/scripts/check_pf3.py",
     "template/_work/scripts/validate_for_camera.py",
     "template/_work/vendor/canon_engine.py",
+    "template/_work/vendor/NOTICE.md",
     "template/_work/ref_pf3/.gitkeep",
 ) + BASELINE_ENTRIES
 
