@@ -58,7 +58,7 @@
 
 1. **비슷한 흉내가 아닌 온전한 3D 색감**
    단순한 커브나 수식으로 "비슷하게" 맞추지 않고, 카메라 바디의 정밀한 3D 색감 테이블을 그대로 채웁니다.
-   그림자 틴트, 피부톤 보호, 하이라이트 롤오프 같은 필름 특유의 복합적인 색감이 뭉개지지 않고 유지됩니다.
+   그림자 틴트, 피부톤 보호, 하이라이트 롤오프 같은 필름 특유의 복합적인 색감이 뭉개지지 않고 유지되며, 흑백 · 토닝 필름도 피사체 잔색 없이 의도된 틴트만 정밀하게 재현합니다.
 
 2. **라이트룸과 캐논의 기본 색감 차이까지 실사 보정**
    프리셋 숫자만 그대로 옮기면 캐논 기본 색감과 어긋나기 마련입니다.
@@ -71,7 +71,7 @@
 
 **준비물**: Windows 10/11 · Canon Picture Style Editor · EOS Utility 3 · AI 에이전트 앱(Codex · Claude Code · Antigravity 등) · (선택) Lightroom Classic
 
-1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-b-v1.0.0)에서 `canon-pf3-track-b.zip` 을 받아 압축을 풉니다.
+1. [릴리스 페이지](https://github.com/StopOverthinking/Better-PictureStyle/releases/tag/track-b-v1.1.0)에서 `canon-pf3-track-b.zip` 을 받아 압축을 풉니다.
 2. 사용 중인 AI 에이전트 앱(Codex · Claude Code · Antigravity 등)에서 압축을 푼 폴더를 열고 "내 프리셋을 PF3 로 만들어줘" 라고 요청합니다.
 3. 에이전트 안내에 따라 동봉된 샘플 사진 · 색상표에 프리셋을 입혀 내보내거나, 색감 테이블이 들어 있는 어도비 프로필(`.xmp`) 파일을 전달합니다.
 4. 자동으로 만들어진 `.pf3` 를 Better Picture Style 앱(Track A)으로 카메라에 등록합니다.

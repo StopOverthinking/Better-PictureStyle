@@ -42,7 +42,7 @@ Track A 앱(`BetterPictureStyle.exe`) 및 `camera-register/_scripts/register_pf3
 ### 경로 A — 표준 Lightroom TIFF + Hald 입력
 1. `check_env.py` → `validate_tiffs.py` 실행 (FAIL 있으면 중단 후 원인 보고)
 2. `prep_targets.py` → `register.py` → `build_T.py` *(사진 LOO 오차가 크면 `--with-photos` 재실행)*
-3. `build_lut.py` → `build_pf3.py --name=<STYLE>` → `preview_grid.py`
+3. `build_lut.py` *(모노크롬 · 토닝 타겟은 기본 `--mono=auto` 로 3축 단조 휘도 + 1D 토닝 투영 자동 적용)* → `build_pf3.py --name=<STYLE>` → `preview_grid.py`
 
 ### 경로 B — Adobe 크리에이티브 프로필(`.xmp`, `crs:RGBTable` 내장) 직접 임포트
 1. `check_env.py`
@@ -70,8 +70,8 @@ cd template\_work\scripts
 
 * **기본 권장 경로 (Track A 앱)**: 완성된 `434,511` B `.pf3` 파일을 일반 사용자용 단일 EXE 앱(`BetterPictureStyle.exe`)에서 불러와 호환성 확인 → 슬롯(사용자 정의 1~3) 선택 → EOS Utility 3 경유 등록을 안내합니다.
 * **보조 경로 (저장소 내 기존 도구 `camera-register/`)**:
-  * 검증 완료 기종(예: EOS R7): EOS Utility 3 실행 → `camera-register/2. PF3 파일 등록 실행 (...).bat` 에 `.pf3` 드래그 앤 드롭 → EOS Utility 3 에서 등록(OK).
-  * 미검증 바디(예: EOS R50 V 등): 최초 1회 등록 전 반드시 `camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat` 로 쓰기 차단 관찰을 먼저 수행.
+  * 검증 완료 기종(예: EOS R7 · R50 V): EOS Utility 3 실행 → `camera-register/2. PF3 파일 등록 실행 (...).bat` 에 `.pf3` 드래그 앤 드롭 → EOS Utility 3 에서 등록(OK).
+  * 미검증 바디: 최초 1회 등록 전 반드시 `camera-register/3. (미검증 기종 최초 1회용) 읽기전용 안전 관찰 모드 (쓰기 차단).bat` 로 쓰기 차단 관찰을 먼저 수행.
 * **안전 수칙**:
   * 카메라 본체의 현재 활성 픽처 스타일은 `Standard` 로 둔 상태에서 비활성 슬롯(`User Def. 1~3`)에 등록 권장.
   * 여러 슬롯을 연속 등록할 때는 1개 등록 후 EOS Utility 3 를 재시작 권장.
