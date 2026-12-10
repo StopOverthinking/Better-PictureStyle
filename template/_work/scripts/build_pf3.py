@@ -6,7 +6,9 @@ LUT PF3 (camera-registration format, exactly 434,511 B):
   0x114 = base style id of the M fit (Standard = 0x81),
   0x115 contrast/saturation/colour-tone 0; sharpness from the base, or --sharpness=S:F:T (default 2:2:3) when the
   base carries none (runtime base),
-  0x40001070 / 0x40001071 = LUT ∘ base tables (12-bit 33^3, own-channel monotone).
+  0x40001070 / 0x40001071 = LUT ∘ base tables (12-bit 33^3, own-channel monotone). A monochrome LUT (lut_build.json
+  mono_applied) is re-projected with model.mono_project and its own gray-axis toning curve instead, so a non-identity
+  base table cannot bring residual colour back (own-channel flattening of a mono table would tint it).
 Native PF3 (optional, size differs -> register via EOS Utility directly): PSE native records
   (tone curve 9 pts + 6 axes + <=12 specific colours) distilled from the LUT + emulator-baked tables.
   Needs reports/native_calibration.json (native_calib.py, preset-independent).
@@ -49,6 +51,21 @@ def parse_sharpness(text):
     return vals
 
 
+def compose_table(G, tb, tone=None):
+    """G∘template table tb (33^3) -> (12-bit table, stats). tone=None: own-channel monotone projection (composition
+    can re-introduce tiny inversions); tone = model.mono_tone_curve(LUT): monochrome re-projection (luma 3-axis
+    monotone + the LUT's toning curve) so the composed table stays on the LUT's 1D curve. Base-table codes of grid
+    nodes are read as the exact nodes (model.snap_q12_nodes), so an identity base keeps G bit for bit."""
+    a = PM.q12(apply_lut_tetra(G, PM.snap_q12_nodes(tb, G.shape[0]).reshape(-1, 3)).reshape(tb.shape))
+    ap = PM.q12(PM.monotone_own(a) if tone is None else PM.mono_project(a, tone)[0])
+    st = {"mode": "own" if tone is None else "mono", "violations_before": PM.mono_count(a), "violations_after": PM.mono_count(ap),
+          "max_abs_change_8bit": round(float(np.abs(ap - a).max() * 255), 2)}
+    if tone is not None:
+        st["residual_tint_8bit"] = PM.tint_spread(ap)
+        st["off_curve_8bit"] = PM.off_curve_8bit(ap, tone)
+    return ap, st
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(prog="build_pf3.py", allow_abbrev=False,
                                  description="write pf3/<NAME>_LUT.pf3 (434,511 B) from cache/lut_table33.npy")
@@ -78,11 +95,20 @@ def main(argv=None):
     def tick(*a): print(f"[{time.time() - t0:7.1f}s]", *a, flush=True)
     for warn in a.title_warnings: tick(warn)
     LB_JSON = REP / "lut_build.json"
-    BASE = json.load(open(LB_JSON))["config"]["base"] if LB_JSON.exists() else "Standard"
+    LB = {}
+    if LB_JSON.exists():
+        with open(LB_JSON, encoding="utf-8") as fh: LB = json.load(fh)
+    BASE = LB["config"]["base"] if LB else "Standard"
+    MONO = bool(LB.get("mono_applied", False))
     BASE_ID = E.PICTURE_STYLE_IDS[BASE]
     if not common.LUT_PATH.exists(): sys.exit(f"{common.LUT_PATH.name} 없음 -> 먼저 build_lut.py 실행")
     G2 = np.load(common.LUT_PATH)
-    log = {"name": NAME, "base": BASE, "base_id": hex(BASE_ID), "lut": str(common.LUT_PATH.relative_to(W)), "lut_mono": PM.mono_count(G2)}
+    log = {"name": NAME, "base": BASE, "base_id": hex(BASE_ID), "lut": str(common.LUT_PATH.relative_to(W)), "lut_mono": PM.mono_count(G2),
+           "mono_applied": MONO}
+    TONE = PM.mono_tone_curve(G2) if MONO else None
+    if MONO:
+        log["mono_toning"] = "toned" if TONE["toned"] else "neutral"
+        tick("monochrome LUT -> mono re-projection of the composed tables", log["mono_toning"], "lut tint", PM.tint_spread(G2))
 
     # ================================================================== PF3 serialisation
     try:
@@ -101,22 +127,20 @@ def main(argv=None):
              f"(베이스 값 {_bs['sharp_strength']}:{_bs['fineness']}:{_bs['threshold']} 유지)")
     t70b, t71b = table_to_array(tmpl[0x40001070]), table_to_array(tmpl[0x40001071])
     COMPOSE_PROJ = {}
-    def compose_tables(G, tag=""):
-        """G∘template, then own-channel monotone projection + 12-bit (composition can re-introduce tiny inversions)."""
+    def compose_tables(G, tag="", tone=None):
+        """G∘template for both tables (compose_table), 12-bit."""
         out = []
         for nm_, tb in (("0x70", t70b), ("0x71", t71b)):
-            a = PM.q12(apply_lut_tetra(G, tb.reshape(-1, 3)).reshape(tb.shape)); ap = PM.q12(PM.monotone_own(a))
-            COMPOSE_PROJ[f"{tag}{nm_}"] = {"violations_before": PM.mono_count(a), "violations_after": PM.mono_count(ap),
-                                           "max_abs_change_8bit": round(float(np.abs(ap - a).max() * 255), 2)}
+            ap, COMPOSE_PROJ[f"{tag}{nm_}"] = compose_table(G, tb, tone)
             out.append(array_to_table(ap))
         return out[0], out[1]
 
-    def make(name, title, G, native=None):
+    def make(name, title, G, native=None, tone=None):
         """Write pf3/<name>.pf3 with internal title `title` (= name, or the bare style name when name > 31 bytes)."""
         import native_model as nm
         p = dict(tmpl); p[0x40001002] = title_bytes(title); p[0x114] = int(BASE_ID).to_bytes(4, "little")
         p[0x115] = E.modify_basic_0115(tmpl[0x115], 0, 0, 0, SHARP_OVERRIDE, *SHARP)   # contrast/sat/colour-tone 0
-        p[0x40001070], p[0x40001071] = compose_tables(G, name + ':')
+        p[0x40001070], p[0x40001071] = compose_tables(G, name + ':', tone)
         if native:
             p[0x40001065] = nm.build_curve(native["curve"])
             axes_rec = [tuple(int(v) for v in a) for a in native["axes"]]
@@ -156,7 +180,7 @@ def main(argv=None):
             except FileNotFoundError:
                 pass
 
-    log["pf3"] = {"LUT": make(f"{NAME}_LUT", a.titles["LUT"], G2)}
+    log["pf3"] = {"LUT": make(f"{NAME}_LUT", a.titles["LUT"], G2, tone=TONE)}
     tick("LUT", json.dumps(log["pf3"]["LUT"]))
 
     # ================================================================== optional Native distillation
@@ -164,7 +188,7 @@ def main(argv=None):
         import native_model as nm
         CALP = REP / "native_calibration.json"
         if not CALP.exists(): sys.exit("reports/native_calibration.json 없음 -> 먼저 native_calib.py 실행")
-        CAL = json.load(open(CALP))["best_cfg"]
+        with open(CALP, encoding="utf-8") as fh: CAL = json.load(fh)["best_cfg"]
         CFG = dict(space=CAL["space"], order=CAL["order"], weight=CAL["weight"], smode=CAL["smode"], sat_knee=float(CAL["sat_knee"]),
                    k=tuple(float(v) for v in (CAL["k"] if isinstance(CAL["k"], (list, tuple)) else eval(CAL["k"].replace("np.float64", "")))))
         rng = np.random.default_rng(77)

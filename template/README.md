@@ -114,8 +114,8 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
 | 3 | `py register.py` | 타깃을 DPP 렌더 기하에 정합 → `cache\aligned\<ID>_target.npy`, `reports\registration.json` *(XMP 단독 시 생략 가능)* | 보통 |
 | 4 | `py build_T.py [--with-photos[=0.2]]` | T: Adobe Standard → 타깃 룩 33³ (Hald 쌍 기반, 사진 LOO 진단) → `cache\G_T33.npy`, `reports\T_build.json` | 무거움 |
 | 4 (대안) | `py build_T.py --from-xmp=<PROFILE.xmp>` | `crs:RGBTable` 이 내장된 Adobe 크리에이티브 프로필 `.xmp` 를 직접 디코드해 **T** (`cache\G_T33.npy`) 생성 (Hald 내보내기 불필요; 정합 사진이 있으면 LOO 진단 자동 수행) | 가벼움 |
-| 5 | `py build_lut.py [--base=Standard] [--knee=0.85:233]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
-| 6 | `py build_pf3.py --name=MyFilm_v1 [--sharpness=2:2:3]` | 베이스 템플릿(`common.resolve_base_pf3()`)에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B). 베이스에 샤프니스가 없으면(런타임 베이스) `--sharpness=강도:세밀도:임계값` 적용(기본 `2:2:3`) | 보통 |
+| 5 | `py build_lut.py [--base=Standard] [--knee=0.85:233] [--mono=auto\|on\|off]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습). 모노크롬(순수 흑백 · 단일 토닝) 타겟은 `--mono=auto`(기본)가 자동 감지해 3축 단조 휘도 `Y` + 그레이축 1D 토닝 커브로 투영(피사체 잔색 `0.0` · 의도된 틴트 보존) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
+| 6 | `py build_pf3.py --name=MyFilm_v1 [--sharpness=2:2:3]` | 베이스 템플릿(`common.resolve_base_pf3()`)에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B). 모노크롬 LUT(`lut_build.json` `mono_applied=true`)는 베이스 테이블 합성 시에도 동일 1D 토닝 커브로 재투영해 잔색 재유입을 차단. 베이스에 샤프니스가 없으면(런타임 베이스) `--sharpness=강도:세밀도:임계값` 적용(기본 `2:2:3`) | 보통 |
 | 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과와 기준 사진 2장 이상 필요 — 아래 주의 참고 | 무거움 |
 | 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png` | 보통 |
 | 8 | `py check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3` | PF3 규격 + Canon DLL 판독 + 단조성 검사 (인자 없이 실행하면 베이스 템플릿 검사) | 가벼움 |
@@ -186,5 +186,6 @@ AGENTS.md 를 끝까지 읽고 그 자율 실행 프로토콜대로 진행해 �
 짧은 변형 예시 (v2 미세 조정 루프 · 검증 전용):
 * "`MyFilm_v1` 을 Neutral 베이스(`build_lut.py --base=Neutral`)로 바꾼 `MyFilm_v2` 를 만들어 v1 과 preview_grid ΔE 를 비교해 줘."
 * "하이라이트가 너무 밝다. `build_lut.py --knee=0.85:233` 로 매트 숄더를 넣은 v2 를 만들어 줘."
+* "흑백/토닝 필름의 모노크롬 경로를 강제(`build_lut.py --mono=on`)하거나 끄고(`--mono=off`) 비교해 줘."
 * "사진 쪽 색이 Hald 결과와 다르다. `build_T.py --with-photos` 로 보완한 v2 를 만들어 줘."
 * "카메라 등록 전 `pf3\*.pf3` 전부 `check_pf3.py`, `validate_for_camera.py` 로 검증만 해 줘."

@@ -37,6 +37,7 @@
 | `reports/T_build.json` 의 `mean` 에서 `hald_T` − `photo+hald_LOO` ≥ `0.5`, 또는 `hald_T` ≥ `3.0` (ΔE2000) | `build_T.py --with-photos` 로 재실행 후 `build_lut` 부터 다시 진행 |
 | XMP 경로(`--from-xmp`) | `--with-photos` 병용 불가 → 진단 수치만 보고 |
 | `crs:RGBTable` 감지 `INFO` 이고 원본 프로필 `.xmp` 가 제공됨 | `build_T.py --from-xmp=<PROFILE.xmp>` 사용 가능 (사용자 지정 경로 우선) |
+| 모노크롬(순수 흑백 · 단일 토닝 흑백) 타겟 | `build_lut.py` 기본값 `--mono=auto` 가 자동 감지해 **3축 단조 휘도 `Y` + 그레이축 1D 토닝 커브**로 투영(피사체 잔색 `0.0`, 의도된 틴트 보존, `build_pf3.py` 합성 시에도 유지). 강제/해제는 `--mono=on` · `--mono=off` |
 
 - 무거운 단계(`render_bases.py`, `build_T.py`, `build_lut.py`)는 **백그라운드로 실행**하고 출력 전체를 `template/_work/logs/<단계>.log` 에 기록합니다(예: `build_T.log`, 재실행은 `build_T_with_photos.log`).
   - 실행 예 (PowerShell, `template/_work/scripts` 에서): `$env:PYTHONUTF8 = "1"; ..\.venv\Scripts\python.exe -u build_T.py > ..\logs\build_T.log 2>&1`
@@ -70,6 +71,7 @@
 | 프로필 · 캘리브레이션 차이, 사진과 색이 다름 | `build_T.py --with-photos[=w]` (기본 `w=0.2`) | `build_T` |
 | 베이스 톤 변경(더 담백하게 등) | `build_lut.py --base=Neutral` 또는 `--base=Faithful` | `build_lut` |
 | 하이라이트가 너무 밝음 · 매트 숄더 | `build_lut.py --knee=0.85:233` (`시작점:최대 8-bit 출력`) | `build_lut` |
+| 흑백/토닝 필름 잔색 제거 또는 강제 해제 | `build_lut.py --mono=on` 또는 `--mono=off` (기본 `auto`) | `build_lut` |
 | 선명도 | `build_pf3.py --name=<NEW> --sharpness=강도:세밀도:임계값` (기본 `2:2:3`, 런타임 베이스에만 적용) | `build_pf3` |
 
 4. `preview_grid.py` 로 새 미리보기를 만들고 이전 버전 스냅샷과 ΔE2000 · 미리보기를 비교해 보고에 포함한 뒤, P4 게이트를 모두 재통과시키고 P5 형식으로 보고합니다.
@@ -125,7 +127,7 @@
 | 2 | `PY prep_targets.py` | `cache/targets/*.npy` | exit 0 *(XMP 경로 생략)* |
 | 3 | `PY register.py` | `cache/aligned/<ID>_target.npy`, `reports/registration.json` | exit 0 *(XMP 경로 생략)* |
 | 4 | `PY build_T.py [--with-photos[=0.2]]` 또는 `PY build_T.py --from-xmp=<PROFILE.xmp>` | `cache/G_T33.npy`, `reports/T_build.json` | exit 0, `G_T33.npy` (33,33,33,3) |
-| 5 | `PY build_lut.py [--base=Standard] [--knee=a:b]` | `cache/lut_table33.npy`, `reports/lut_build.json` | exit 0, `lut_table33.npy` (33,33,33,3) |
+| 5 | `PY build_lut.py [--base=Standard] [--knee=a:b] [--mono=auto\|on\|off]` | `cache/lut_table33.npy`, `reports/lut_build.json` | exit 0, `lut_table33.npy` (33,33,33,3) |
 | 6 | `PY build_pf3.py --name=<STYLE> [--sharpness=2:2:3]` | `pf3/<STYLE>_LUT.pf3`, `reports/pf3_build.json` | exit 0, 크기 `434,511` B, `readback_mismatch_props == []` |
 | 7 | `PY preview_grid.py` | `reports/preview_grid.png`, `reports/preview_stats.json` | exit 0 |
 | 8 | `PY check_pf3.py ..\pf3\<STYLE>_LUT.pf3` | 콘솔 JSON | **필수** exit 0, `"ok": true` |

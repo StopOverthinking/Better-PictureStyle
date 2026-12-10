@@ -11,12 +11,20 @@ Without aligned target photos the LOO score falls back to ΔE(T∘M(x), T(yA)). 
 leave out: the middle lambda is used and the report says so (2+ RAWs, e.g. the bundled baseline pair).
 A direct regularised M fit (no explicit vignetting model of the render) is used; it generalises best in LOO tests.
 
+Monochrome looks (--mono=auto|on|off, default auto): when T is essentially one 1D curve (black-and-white, optionally
+toned by luminance; model.detect_mono) the own-channel projection is replaced by model.mono_project: luma Y made
+non-decreasing along all three input axes + 1D toning curves f_c(y) from the gray axis, Out = (f_R(Y), f_G(Y), f_B(Y)).
+No residual colour from blue-darkening filters (dY/db < 0), neutral stays exactly R == G == B; colour looks never
+qualify under auto and keep the own-channel path bit for bit. on = force, off = never.
+
 Options: --base Standard|Neutral|Faithful (default Standard; PF3 base id must match -> build_pf3.py)
          --lams 0.5,2,8   --samples 150000   --knee 0.85:233  (optional matte highlight shoulder, off by default)
-Report: reports/lut_build.json"""
+         --mono auto|on|off (default auto)
+Report: reports/lut_build.json (mono_mode / mono_detected / mono_applied / mono_lut)"""
 import common, sys, json, time, math, argparse, numpy as np
 
 BASES = ("Standard", "Neutral", "Faithful", "Portrait", "Landscape", "Fine Detail")   # canon_engine.PICTURE_STYLE_IDS
+MONO_MODES = ("auto", "on", "off")
 
 
 def _finite(text, what):
@@ -64,6 +72,8 @@ def parse_args(argv=None):
     ap.add_argument("--lams", type=parse_lams, default=[0.5, 2.0, 8.0], help="regularisation candidates (default 0.5,2,8)")
     ap.add_argument("--samples", type=parse_samples, default=150_000, help="samples per image (default 150000)")
     ap.add_argument("--knee", type=parse_knee, default=None, metavar="A:B", help="matte highlight shoulder, e.g. 0.85:233")
+    ap.add_argument("--mono", choices=MONO_MODES, default="auto",
+                    help="monochrome path: auto = detect a black-and-white/toned look from T (default), on = force, off = never")
     return ap.parse_args(argv)
 
 
@@ -71,12 +81,15 @@ def main(argv=None):
     a = parse_args(argv)
     import data, model as PM
     from color import srgb_to_lab, de2000
-    BASE, LAMS, NS, KNEE = a.base, a.lams, a.samples, a.knee
+    BASE, LAMS, NS, KNEE, MONO_MODE = a.base, a.lams, a.samples, a.knee, a.mono
     rng = np.random.default_rng(1234); t0 = time.time()
     def tick(*a): print(f"[{time.time() - t0:6.1f}s]", *a, flush=True)
 
     IMGS = common.require_baseline("build_lut.py", BASE)
     T = PM.load_T()
+    MONO, MONO_DET, MONO_METRICS = PM.resolve_mono(MONO_MODE, T)
+    tick("mono", MONO_MODE, "detected" if MONO_DET else ("not detected" if MONO_DET is not None else "not checked"),
+         "-> monochrome path" if MONO else "-> own-channel path", json.dumps(MONO_METRICS) if MONO_METRICS else "")
     D = {i: data.load(i, BASE, need_target=False) for i in IMGS}
     HAS_T = all(D[i]["yT"] is not None for i in IMGS)
     for i, d in D.items():
@@ -88,7 +101,7 @@ def main(argv=None):
 
     def fitM(tr, lam): return PM.fit_map(np.concatenate([D[i]["Xs"] for i in tr]), np.concatenate([D[i]["Ys"] for i in tr]), lam)
 
-    res = {"config": {"base": BASE, "lams": LAMS, "samples_per_img": NS, "knee": KNEE, "score": "dE2000 vs target photos" if HAS_T else "dE2000 vs T(AdobeStd)",
+    res = {"config": {"base": BASE, "lams": LAMS, "samples_per_img": NS, "knee": KNEE, "mono": MONO_MODE, "score": "dE2000 vs target photos" if HAS_T else "dE2000 vs T(AdobeStd)",
                       "T": str(common.T_PATH.relative_to(common.WORK))}, "loo": {}}
     res["config"]["images"] = IMGS
     res["canon_original"] = {i: PM.region_eval(D[i]["Xv"], D[i]["Yref"], D[i]["labAv"])[0] for i in IMGS}
@@ -96,7 +109,7 @@ def main(argv=None):
         for lam in LAMS:
             r = {}
             for k in IMGS:
-                G = PM.compose33(fitM([i for i in IMGS if i != k], lam), T)
+                G = PM.compose33(fitM([i for i in IMGS if i != k], lam), T, mono=MONO)
                 r[k] = PM.region_eval(PM.predict(G, D[k]["Xv"]), D[k]["Yref"], D[k]["labAv"])[0]
             res["loo"][str(lam)] = {"per_image": r, "mean_all": round(float(np.mean([r[k]["all"]["mean"] for k in r])), 3)}
             tick("lambda", lam, "LOO mean dE", res["loo"][str(lam)]["mean_all"], {k: r[k]["all"]["mean"] for k in r})
@@ -106,17 +119,26 @@ def main(argv=None):
         res["loo"] = {"skipped": "RAW 1장: leave-one-out 불가 (2장 이상 필요)"}
         tick("RAW 1장 -> LOO 생략, lambda", best)
     res["lambda"] = best
-    G = PM.compose33(fitM(IMGS, best), T)
+    MONO_INFO = {}
+    G = PM.compose33(fitM(IMGS, best), T, mono=MONO, info=MONO_INFO)
     if KNEE: G = PM.highlight_knee(G, KNEE[0], KNEE[1] / 255)
     res["mono"] = PM.mono_count(G); res["max_out_8bit"] = round(float(G.max() * 255), 1)
+    res["mono_mode"], res["mono_detected"], res["mono_applied"] = MONO_MODE, MONO_DET, bool(MONO)
+    res["mono_lut"] = {"detect": MONO_METRICS, "residual_tint_8bit": PM.tint_spread(G)}
+    if MONO:
+        res["mono_lut"].update(MONO_INFO)
+        res["mono_lut"]["off_curve_8bit"] = PM.off_curve_8bit(G, PM.mono_tone_curve(G))
+        res["mono_lut"]["all_axes_violations"] = {ch: PM.axis_violations(G[..., c]) for c, ch in enumerate("RGB")}
     res["in_sample"] = {i: PM.region_eval(PM.predict(G, D[i]["Xv"]), D[i]["Yref"], D[i]["labAv"])[0]["all"] for i in IMGS}
     res["summary"] = {"canon_original_mean": round(float(np.mean([res["canon_original"][i]["all"]["mean"] for i in IMGS])), 3),
                       "loo_mean": res["loo"][str(best)]["mean_all"] if str(best) in res["loo"] else None,
                       "in_sample_mean": round(float(np.mean([res["in_sample"][i]["mean"] for i in IMGS])), 3)}
     common.CACHE.mkdir(exist_ok=True); common.REPORTS.mkdir(exist_ok=True)
     np.save(common.LUT_PATH, G)
-    json.dump(res, open(common.REPORTS / "lut_build.json", "w"), indent=1)
-    tick("lambda", best, json.dumps(res["summary"]), "mono", res["mono"], "->", common.LUT_PATH)
+    with open(common.REPORTS / "lut_build.json", "w", encoding="utf-8") as fh:
+        json.dump(res, fh, indent=1)
+    tick("lambda", best, json.dumps(res["summary"]), "mono", res["mono"], "mono_applied", res["mono_applied"],
+         "residual_tint_8bit", json.dumps(res["mono_lut"]["residual_tint_8bit"]), "->", common.LUT_PATH)
     return 0
 
 
