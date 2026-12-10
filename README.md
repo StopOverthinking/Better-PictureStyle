@@ -35,9 +35,17 @@
 |---|---|---|
 | Aerochrome 16 | `Aerochrome_16_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Aerochrome_16_LUT.pf3) |
 | Agfa Ultra 100 | `Agfa Ultra100_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Agfa.Ultra100_LUT.pf3) |
+| Agfacolor 40s | `Agfacolor_40s_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Agfacolor_40s_LUT.pf3) |
+| Autochrome 50s | `Autochrome_50s_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Autochrome_50s_LUT.pf3) |
+| Fuji Superia 800 | `Fuji_Superia_800_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Fuji_Superia_800_LUT.pf3) |
 | Ilford Delta 400 | `Ilford Delta 400_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Ilford.Delta.400_LUT.pf3) |
+| Ilford FP4 faded | `Ilford_FP4_faded_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Ilford_FP4_faded_LUT.pf3) |
+| Kodachrome 70s | `Kodachrome_70s_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Kodachrome_70s_LUT.pf3) |
+| Kodak Gold 200 | `Kodak_Gold_200_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Kodak_Gold_200_LUT.pf3) |
+| Kodak Ultramax 400 | `Kodak_Ultramax_400_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Kodak_Ultramax_400_LUT.pf3) |
 | Polaroid 669 | `Polaroid669_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Polaroid669_LUT.pf3) |
 | Portra 400 | `Portra400_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Portra400_LUT.pf3) |
+| Technicolor 2 | `Technicolor_2_LUT.pf3` | [다운로드](https://github.com/StopOverthinking/Better-PictureStyle/releases/download/pf3-collection/Technicolor_2_LUT.pf3) |
 
 ---
 
