@@ -115,6 +115,10 @@ COMPAT = {
     "checking": "이 카메라에 등록할 수 있는지 확인하고 있습니다.",
     "compatible": "이 카메라에 등록할 수 있습니다",
     "incompatible": "이 카메라 환경은 아직 지원되지 않습니다",
+    # 원인이 가려진 경우의 제목: 카메라 기종 / 이 컴퓨터의 EOS Utility 3
+    "incompatible_camera": "{model} 기종은 아직 지원되지 않습니다",
+    "incompatible_camera_unnamed": "이 카메라 기종은 아직 지원되지 않습니다",
+    "incompatible_software": "EOS Utility 3 문제로 카메라에 등록할 수 없습니다",
     "incompatible_detail": "안전을 위해 카메라 등록은 막아 두었습니다. 파일 조정과 저장은 계속할 수 있습니다.",
     "unknown": "이 카메라에 등록할 수 있는지 확인하지 못했습니다",
     "button_recheck": "호환성 다시 확인",
@@ -299,7 +303,7 @@ ERRORS = {
         "EOS Utility 등 카메라를 사용하는 다른 프로그램을 닫은 뒤 다시 시도해 주세요.",
     ),
     "compat_incompatible": (
-        "이 카메라 환경은 아직 지원되지 않습니다.",
+        "EOS Utility 3 는 정상이지만, 연결된 카메라 기종의 등록 방식이 아직 확인되지 않았습니다.",
         "카메라 등록 대신 수정본 파일 저장은 계속할 수 있습니다.",
     ),
     "compat_unknown": (

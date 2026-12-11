@@ -204,6 +204,25 @@ class BannerMappingTest(unittest.TestCase):
                          ("warn", strings_ko.error_message("compat_observe_timeout")))
         self.assertEqual(compat_banner.content_for_report(None).kind, "warn")
 
+    def test_incompatible_title_names_the_cause(self):
+        c = strings_ko.COMPAT
+        bad = CompatibilityStatus.INCOMPATIBLE
+        camera = compat_banner.content_for_report(report(bad, "compat_incompatible"))
+        self.assertEqual(camera.title, c["incompatible_camera"].format(model=MODEL))
+        self.assertIn(MODEL, camera.title)
+        self.assertNotIn(camera.title, camera.body)        # the body explains, it does not repeat
+        unnamed = compat_banner.content_for_report(report(bad, "compat_incompatible", model=""))
+        self.assertEqual(unnamed.title, c["incompatible_camera_unnamed"])
+        for code in ("canon_software_unusable", "eos_utility_missing"):
+            with self.subTest(code=code):
+                software = compat_banner.content_for_report(report(bad, code))
+                self.assertEqual(software.title, c["incompatible_software"])
+                self.assertNotIn(MODEL, software.title)
+        other = compat_banner.content_for_report(report(bad, "unexpected"))
+        self.assertEqual(other.title, c["incompatible"])   # cause not known: stays generic
+        pill = compat_banner.pill_state(report(bad, "compat_incompatible"), False)
+        self.assertTrue(pill.tooltip.startswith(camera.title))
+
     def test_pill_state(self):
         self.assertEqual(compat_banner.pill_state(None, True).text, strings_ko.COMPAT["status_checking"])
         self.assertEqual(compat_banner.pill_state(report(), False).text, MODEL)
@@ -628,7 +647,7 @@ class CompatPageFlowTest(_WindowCase):
         self.assertFalse(self.win._register_btn.isEnabled())
         banner = self.win._compat_banner
         self.assertTrue(banner.isVisible())
-        self.assertEqual(banner.content.title, strings_ko.COMPAT["incompatible"])
+        self.assertEqual(banner.content.title, strings_ko.COMPAT["incompatible_camera"].format(model=MODEL))
         self.assertTrue(banner.connect_btn.isVisible())
         self.assertEqual(privacy_hits(screen_texts(self.win)), [])
         self.win._recheck_btn.click()                              # not verified -> back to '준비'

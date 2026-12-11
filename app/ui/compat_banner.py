@@ -77,6 +77,24 @@ def content_for_cancelling() -> BannerContent:
     return BannerContent("info", strings_ko.COMPAT["checking"], strings_ko.COMPAT["cancelling"])
 
 
+_SOFTWARE_CAUSE_CODES = frozenset({"canon_software_unusable", "eos_utility_missing"})
+
+
+def incompatible_title(report: CompatibilityReport) -> str:
+    """Title of an INCOMPATIBLE result that names the cause when the check could tell it.
+
+    ``compat_incompatible`` is only reached after the EOS Utility 3 hooks verified, so it is the
+    camera model; the software codes are this computer's EOS Utility 3. Anything else stays generic.
+    """
+    c = strings_ko.COMPAT
+    if report.error_code in _SOFTWARE_CAUSE_CODES:
+        return c["incompatible_software"]
+    if report.error_code == "compat_incompatible":
+        model = (report.snapshot.camera_model or "").strip()
+        return c["incompatible_camera"].format(model=model) if model else c["incompatible_camera_unnamed"]
+    return c["incompatible"]
+
+
 def content_for_report(report: Optional[CompatibilityReport]) -> BannerContent:
     """Final report -> banner. Only COMPATIBLE is positive; everything else blocks (fail-closed)."""
     c = strings_ko.COMPAT
@@ -89,7 +107,7 @@ def content_for_report(report: Optional[CompatibilityReport]) -> BannerContent:
                              can_dismiss=True)
     message = strings_ko.error_message(report.error_code or "compat_unknown")
     if report.status is CompatibilityStatus.INCOMPATIBLE:
-        return BannerContent("danger", c["incompatible"], message, c["incompatible_detail"],
+        return BannerContent("danger", incompatible_title(report), message, c["incompatible_detail"],
                              can_retry=True, can_dismiss=True)
     return BannerContent("warn", c["unknown"], message, strings_ko.ENVIRONMENT["save_only_available"],
                          can_retry=True, can_dismiss=True)
@@ -128,7 +146,7 @@ def pill_state(report: Optional[CompatibilityReport], checking: bool, camera_mod
     message = report.user_message() or ""
     if report.status is CompatibilityStatus.INCOMPATIBLE:
         return PillState(strings_ko.COMPAT["status_incompatible"], "danger_text", emphasized=True,
-                         tooltip=f"{strings_ko.COMPAT['incompatible']}. {message}".strip())
+                         tooltip=f"{incompatible_title(report)}. {message}".strip())
     if report.error_code in _NOT_CONNECTED_CODES or not report.snapshot.camera_model:
         return PillState(strings_ko.ENV_INFO["not_connected_value"], "text_dim", tooltip=message)
     return PillState(strings_ko.COMPAT["status_unknown"], "warn_text", tooltip=message)

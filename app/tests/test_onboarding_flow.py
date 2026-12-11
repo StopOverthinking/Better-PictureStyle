@@ -210,7 +210,8 @@ class ViewMappingTest(unittest.TestCase):
         self.assertTrue(none.can_connect and none.can_dismiss)
         self.assertFalse(none.can_retry)
         bad = compat_banner.content_for_editor(report(CompatibilityStatus.INCOMPATIBLE, "compat_incompatible"))
-        self.assertEqual((bad.kind, bad.title), ("danger", strings_ko.COMPAT["incompatible"]))
+        self.assertEqual((bad.kind, bad.title), ("danger", compat_banner.incompatible_title(
+            report(CompatibilityStatus.INCOMPATIBLE, "compat_incompatible"))))
         self.assertTrue(bad.can_connect)
         texts = []
         for status in CompatibilityStatus:
