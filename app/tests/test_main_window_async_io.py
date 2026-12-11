@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from app.core import lut_math, strings_ko  # noqa: E402
@@ -456,6 +458,70 @@ class SingleRenderTest(_AsyncCase):
         self.win.load_document(self.cube_doc("b", "B"))
         self.assertTrue(self.win._current_adjustments().is_identity)
         self.assertFalse(self.win._reset_btn.isEnabled())
+
+
+# ---------------------------------------------------------------------------
+class PreviewDebounceTest(_AsyncCase):
+    """Slider drags coalesce into one deferred render; every other render stays synchronous."""
+
+    def setUp(self):
+        super().setUp()
+        self.win._source_rgb = np.full((8, 8, 3), 128, dtype=np.uint8)
+        self.win.load_document(self.cube_doc())
+        self.adjust = mock.patch.object(lut_math, "apply_adjustments", wraps=lut_math.apply_adjustments)
+        self.renders = self.adjust.start()
+        self.addCleanup(self.adjust.stop)
+
+    def drag(self, *values):
+        for v in values:
+            self.win._s_brightness._slider.setValue(v)   # real QSlider signal path
+
+    def test_rapid_changes_render_once_with_final_values(self):
+        self.drag(5, 10, 15, 20)
+        self.renders.assert_not_called()
+        self.assertTrue(self.win.is_preview_pending)
+        self.assertTrue(self.win._reset_btn.isEnabled())          # control state is immediate
+        self.assertEqual(self.win._s_brightness._val_lbl.text(),
+                         strings_ko.ADJUST["signed_value"].format(value=20))
+        self.assertTrue(pump(lambda: not self.win.is_preview_pending, timeout=2.0))
+        self.assertEqual(self.renders.call_count, 1)
+        self.assertEqual(self.renders.call_args.args[1].brightness, 20)
+
+    def test_flush_preview_renders_now_and_only_when_pending(self):
+        self.win.flush_preview()
+        self.renders.assert_not_called()
+        self.drag(7, 12)
+        self.win.flush_preview()
+        self.assertEqual(self.renders.call_count, 1)
+        self.assertEqual(self.renders.call_args.args[1].brightness, 12)
+        self.assertFalse(self.win.is_preview_pending)
+        pump(timeout=main_window.PREVIEW_DEBOUNCE_MS / 1000 * 3)
+        self.assertEqual(self.renders.call_count, 1)
+
+    def test_synchronous_render_cancels_pending_one(self):
+        self.drag(10, 30)
+        self.win._on_reset_adjustments()
+        self.assertFalse(self.win.is_preview_pending)
+        self.assertEqual(self.renders.call_count, 1)
+        self.assertTrue(self.renders.call_args.args[1].is_identity)
+        pump(timeout=main_window.PREVIEW_DEBOUNCE_MS / 1000 * 3)
+        self.assertEqual(self.renders.call_count, 1)
+
+    def test_load_document_cancels_pending_one(self):
+        self.drag(25)
+        self.win.load_document(self.cube_doc("next", "Next"))
+        self.assertFalse(self.win.is_preview_pending)
+        pump(timeout=main_window.PREVIEW_DEBOUNCE_MS / 1000 * 3)
+        self.assertEqual(self.renders.call_count, 1)
+
+    def test_close_cancels_pending_one(self):
+        self.drag(15)
+        self.win.close()
+        self.assertFalse(self.win.is_preview_pending)
+        self.drag(16)                                             # a late change on a closing window
+        self.assertFalse(self.win.is_preview_pending)
+        pump(timeout=main_window.PREVIEW_DEBOUNCE_MS / 1000 * 3)
+        self.renders.assert_not_called()
 
 
 if __name__ == "__main__":

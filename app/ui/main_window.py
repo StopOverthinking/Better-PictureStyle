@@ -58,6 +58,7 @@ log = logging.getLogger(__name__)
 
 SAMPLES_DIR = resources.samples_dir()
 PREVIEW_MAX_SIDE = 960
+PREVIEW_DEBOUNCE_MS = 40  # slider drags coalesce into one preview render after this pause
 CLOSE_WAIT_SECONDS = 3.0
 PROBE_CLOSE_WAIT_SECONDS = 1.0
 SAVE_CLOSE_WAIT_SECONDS = 3.0  # a save in flight gets this long to finish writing on close
@@ -375,6 +376,10 @@ class MainWindow(QMainWindow):
         self._sample_paths: list[Path] = sorted(SAMPLES_DIR.glob("sample_*.jpg"))
         self._thumb_buttons: list[QPushButton] = []
         self._source_rgb: Optional[np.ndarray] = None
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(PREVIEW_DEBOUNCE_MS)
+        self._preview_timer.timeout.connect(self._render_preview)
         self._active_step = STEP_PREPARE  # 0..3 (the app always starts on '준비')
 
         self._build_ui()
@@ -960,6 +965,7 @@ class MainWindow(QMainWindow):
             self._show_error("image_unreadable")
 
     def _render_preview(self) -> None:
+        self._preview_timer.stop()          # a synchronous render supersedes a pending slider one
         if self._source_rgb is None:
             return
         if self._doc is None or self._stage.is_showing_before():
@@ -1131,9 +1137,19 @@ class MainWindow(QMainWindow):
         if path_str and not self.is_file_busy:
             self.load_file(Path(path_str))
 
+    @property
+    def is_preview_pending(self) -> bool:
+        return self._preview_timer.isActive()
+
+    def flush_preview(self) -> None:
+        """Run a pending slider-driven preview render now (tests)."""
+        if self._preview_timer.isActive():
+            self._render_preview()
+
     def _on_slider_changed(self, _value: int) -> None:
         self._sync_controls_state()
-        self._render_preview()
+        if not self._closing:
+            self._preview_timer.start()      # restarts: one render with the latest values
 
     def _on_reset_adjustments(self) -> None:
         for row in self._sliders:
@@ -1451,6 +1467,7 @@ class MainWindow(QMainWindow):
         self._closing = True
         self._poll_timer.stop()
         self._ready_timer.stop()
+        self._preview_timer.stop()
         self._prepare_page.set_waiting(False)
         self._compat_page.stop_all()
         probe, self._probe_run = self._probe_run, None
