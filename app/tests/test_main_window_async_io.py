@@ -524,5 +524,56 @@ class PreviewDebounceTest(_AsyncCase):
         self.renders.assert_not_called()
 
 
+# ---------------------------------------------------------------------------
+class StyleNameInputTest(_AsyncCase):
+    def type_name(self, text: str) -> None:
+        self.win._style_name_input.setText(text)
+        self.win._style_name_input.textEdited.emit(text)
+
+    def test_non_ascii_typing_is_removed_and_explained(self):
+        self.win.load_document(self.cube_doc())
+        self.type_name("필름A")
+        self.assertEqual(self.win._style_name_input.text(), "A")
+        self.assertTrue(self.error_visible())
+        self.assertEqual(self.win._error_lbl.text(), strings_ko.error_message("style_name_invalid"))
+        self.type_name("AB")                       # a valid edit clears that message again
+        self.assertFalse(self.error_visible())
+
+    def test_valid_typing_keeps_another_error_on_screen(self):
+        self.win.load_document(self.cube_doc())
+        self.win._show_error("save_failed")
+        self.type_name("Look 2")
+        self.assertTrue(self.error_visible())
+        self.assertEqual(self.win._error_lbl.text(), strings_ko.error_message("save_failed"))
+
+    def test_output_name_is_never_empty_or_non_ascii(self):
+        doc = self.cube_doc()
+        doc.style_name = "필름 룩"                   # e.g. a style named after a Korean file name
+        self.win.load_document(doc)
+        self.assertEqual(self.win._style_name_input.text().strip(), "")
+        self.assertEqual(self.win._style_name_for_output(), strings_ko.FILE["style_name_fallback"])
+        doc.style_name = "필름 Look"
+        self.win.load_document(doc)
+        self.assertEqual(self.win._style_name_for_output(), "Look")
+        self.type_name("  Mine  ")
+        self.assertEqual(self.win._style_name_for_output(), "Mine")
+
+
+class AdjustUnavailableNoticeTest(_AsyncCase):
+    def test_pf3_without_canon_software_says_why_controls_are_off(self):
+        cube = self.cube_doc()
+        self.win.load_document(cube)
+        self.assertTrue(self.win._adjust_unavailable_chip.isHidden())
+        no_canon = lut_math.LutDocument(path=self.tmp / "style.pf3", kind="pf3", style_name="Style",
+                                        table_a=cube.table_a, table_b=cube.table_b, props=None,
+                                        raw_bytes=b"x", unavailable_code="canon_dll_missing")
+        self.win.load_document(no_canon)
+        self.assertFalse(self.win._adjust_unavailable_chip.isHidden())
+        self.assertTrue(self.win._cube_warn_chip.isHidden())
+        self.assertFalse(self.win._s_strength.isEnabled())
+        self.win.load_document(cube)                # the notice goes away with a usable file
+        self.assertTrue(self.win._adjust_unavailable_chip.isHidden())
+
+
 if __name__ == "__main__":
     unittest.main()

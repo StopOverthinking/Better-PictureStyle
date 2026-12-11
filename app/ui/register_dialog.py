@@ -18,7 +18,7 @@ from typing import Optional
 from PySide6.QtCore import Qt, QSize, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, QLayout, QPushButton,
     QStackedWidget, QVBoxLayout, QWidget,
 )
 
@@ -518,6 +518,14 @@ class RegisterDialog(QDialog):
         lay = self.layout()
         if lay is None:
             return
+        # A changed label only invalidates its own layout right away; the layouts above it catch
+        # up one event-loop pass per nesting level. Measuring before that keeps the old height
+        # and clips the wrapped step text, so drop every cached size in the dialog first.
+        for widget in self.findChildren(QWidget):
+            widget.updateGeometry()
+        for child in self.findChildren(QLayout):
+            child.invalidate()
+        lay.invalidate()
         lay.activate()
         width = self.width()
         height = lay.totalHeightForWidth(width) if lay.hasHeightForWidth() else -1

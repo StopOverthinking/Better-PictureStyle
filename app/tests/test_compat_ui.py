@@ -901,6 +901,27 @@ class RegisterDialogStagesTest(TempDirMixin, unittest.TestCase):
     def states(self, dialog):
         return [item.objectName() for item in dialog._step_items]
 
+    def test_dialog_grows_at_once_when_the_helper_text_wraps(self):
+        """A longer file-input message must not leave the step text clipped in the old height."""
+        dialog = self.make_dialog()
+        try:
+            prepared = self.tmp / "Look_v1.pf3"
+            prepared.write_bytes(b"x")
+            dialog.show()
+            dialog.preview_stage(RegistrationUpdate(RegistrationStage.WAITING_EU3_FILE, 1, prepared))
+            pump(timeout=0.2)
+            before = dialog.height()
+            dialog.preview_stage(RegistrationUpdate(RegistrationStage.WAITING_EU3_FILE, 1, prepared,
+                                                    autofill=AUTOFILL_MANUAL))
+            at_once = dialog.height()                # before any further event-loop pass
+            pump(timeout=0.2)
+            needed = dialog.layout().totalHeightForWidth(dialog.width())
+            self.assertGreater(needed, before)       # the message really takes more room
+            self.assertGreaterEqual(at_once, needed)
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+
     def test_waiting_for_eu3_window_highlights_first_step(self):
         dialog = self.make_dialog()
         try:

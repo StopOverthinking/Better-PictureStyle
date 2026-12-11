@@ -104,6 +104,26 @@ class _ClickableFrame(QFrame):
         super().mouseReleaseEvent(event)
 
 
+STYLE_NAME_MAX_CHARS = 31
+MIN_WINDOW_HEIGHT = 620
+
+CONTROL_CARD_WIDTH = 332
+# Text width inside a notice chip of the control card: card - card margins (2 x 18)
+# - chip margins (2 x 10) - icon (15) - spacing (8) - borders, rounded down.
+CHIP_TEXT_WIDTH = CONTROL_CARD_WIDTH - 36 - 20 - 15 - 8 - 5
+
+
+def _pin_wrapped_height(label: QLabel) -> None:
+    """Reserve the full wrapped height so a crowded card cannot squeeze the text out of view."""
+    label.ensurePolished()
+    label.setMinimumHeight(max(0, label.heightForWidth(CHIP_TEXT_WIDTH)))
+
+
+def _ascii_style_name(text: str) -> str:
+    """Keep only what a camera style name can hold: printable ASCII, 31 characters."""
+    return "".join(ch for ch in str(text or "") if " " <= ch <= "~")[:STYLE_NAME_MAX_CHARS]
+
+
 def _np_to_qpixmap(rgb: np.ndarray) -> QPixmap:
     h, w, _ = rgb.shape
     contiguous = np.ascontiguousarray(rgb, dtype=np.uint8)
@@ -331,7 +351,7 @@ class MainWindow(QMainWindow):
         if icon_file.is_file():
             self.setWindowIcon(QIcon(str(icon_file)))
         self.resize(1100, 690)
-        self.setMinimumSize(940, 620)
+        self.setMinimumSize(940, MIN_WINDOW_HEIGHT)
         self.setAcceptDrops(True)
 
         self._env: CanonEnvironment = env if env is not None else discover_canon_environment()
@@ -368,6 +388,7 @@ class MainWindow(QMainWindow):
         self._abandoned_runs: list[object] = []  # cancelled checks still detaching (waited on close)
 
         self._doc: Optional[lut_math.LutDocument] = None
+        self._error_code: Optional[str] = None   # code currently shown in the error chip
         # Background open / save (single slot; a newer load supersedes an older one)
         self._file_job_token: Optional[object] = None
         self._file_job_kind: Optional[str] = None
@@ -638,7 +659,7 @@ class MainWindow(QMainWindow):
     def _build_control_card(self) -> QFrame:
         card = QFrame()
         card.setObjectName("ControlCard")
-        card.setFixedWidth(332)
+        card.setFixedWidth(CONTROL_CARD_WIDTH)
 
         lay = QVBoxLayout(card)
         lay.setContentsMargins(18, 18, 18, 18)
@@ -698,8 +719,28 @@ class MainWindow(QMainWindow):
         w_txt = QLabel(strings_ko.FILE["cube_warning"])
         w_txt.setWordWrap(True)
         w_txt.setStyleSheet(f"color: {PALETTE['warn_text']}; font-size: 11.5px; line-height: 1.35;")
+        _pin_wrapped_height(w_txt)
         warn_lay.addWidget(w_txt, stretch=1)
         lay.addWidget(self._cube_warn_chip)
+
+        # Same style of chip when a .pf3 is open but preview / adjustment are unavailable
+        # (no usable Canon software on this computer): say why instead of looking broken.
+        self._adjust_unavailable_chip = QFrame()
+        self._adjust_unavailable_chip.setObjectName("WarnChip")
+        self._adjust_unavailable_chip.setVisible(False)
+        na_lay = QHBoxLayout(self._adjust_unavailable_chip)
+        na_lay.setContentsMargins(10, 8, 10, 8)
+        na_lay.setSpacing(8)
+        na_icon = QLabel()
+        na_icon.setPixmap(svg_pixmap("warn", PALETTE["warn_text"], 15))
+        na_icon.setFixedSize(15, 15)
+        na_lay.addWidget(na_icon, alignment=Qt.AlignmentFlag.AlignTop)
+        na_txt = QLabel(strings_ko.FILE["adjust_unavailable"])
+        na_txt.setWordWrap(True)
+        na_txt.setStyleSheet(f"color: {PALETTE['warn_text']}; font-size: 11.5px; line-height: 1.35;")
+        _pin_wrapped_height(na_txt)
+        na_lay.addWidget(na_txt, stretch=1)
+        lay.addWidget(self._adjust_unavailable_chip)
 
         # Compact inline error chip (hidden unless an error occurs)
         self._error_chip = QFrame()
@@ -728,8 +769,9 @@ class MainWindow(QMainWindow):
 
         self._style_name_input = QLineEdit()
         self._style_name_input.setObjectName("StyleNameInput")
-        self._style_name_input.setMaxLength(31)
+        self._style_name_input.setMaxLength(STYLE_NAME_MAX_CHARS)
         self._style_name_input.setPlaceholderText(strings_ko.FILE["style_name_edit_label"])
+        self._style_name_input.textEdited.connect(self._on_style_name_edited)
         name_row.addWidget(self._style_name_input, stretch=1)
         lay.addLayout(name_row)
 
@@ -922,11 +964,50 @@ class MainWindow(QMainWindow):
         self._recheck_btn.setEnabled(not checking)
 
     def _show_error(self, error_code: Optional[str]) -> None:
+        self._error_code = error_code or None
         if not error_code:
             self._error_chip.setVisible(False)
+            self._sync_min_height()
             return
         self._error_lbl.setText(strings_ko.error_message(error_code))
+        _pin_wrapped_height(self._error_lbl)
         self._error_chip.setVisible(True)
+        self._sync_min_height()
+
+    def _sync_min_height(self) -> None:
+        """Let the window grow when notices need more room than the fixed minimum height.
+
+        The explicit minimum size stops Qt from raising it by itself, so a crowded control card
+        would squeeze its notices instead. Sizes cached by nested layouts are dropped first.
+        """
+        root = self.centralWidget()
+        if self._closing or root is None or root.layout() is None:
+            return
+        for widget in root.findChildren(QWidget):
+            widget.updateGeometry()
+        lay = root.layout()
+        lay.invalidate()
+        lay.activate()
+        self.setMinimumHeight(max(MIN_WINDOW_HEIGHT, lay.totalMinimumSize().height()))
+
+    def _on_style_name_edited(self, text: str) -> None:
+        """Typed by the user: drop characters a camera style name cannot hold, and say so."""
+        cleaned = _ascii_style_name(text)
+        if cleaned != text:
+            cursor = max(0, self._style_name_input.cursorPosition() - (len(text) - len(cleaned)))
+            self._style_name_input.setText(cleaned)
+            self._style_name_input.setCursorPosition(min(cursor, len(cleaned)))
+            self._show_error("style_name_invalid")
+        elif self._error_code == "style_name_invalid":
+            self._show_error(None)
+
+    def _style_name_for_output(self) -> str:
+        """Name written to the file / camera: never empty, never non-ASCII."""
+        typed = _ascii_style_name(self._style_name_input.text()).strip()
+        if typed:
+            return typed
+        from_doc = _ascii_style_name(self._doc.style_name).strip() if self._doc is not None else ""
+        return from_doc or strings_ko.FILE["style_name_fallback"]
 
     # ------------------------------------------------------------------
     # Sample & Preview
@@ -997,17 +1078,19 @@ class MainWindow(QMainWindow):
         self._file_chip.setVisible(True)
         self._file_name_lbl.setText(doc.path.name)
 
-        if doc.is_cube:
+        adjust_unavailable = doc.is_pf3 and doc.props is None
+        if doc.is_cube or adjust_unavailable:
             self._file_status_icon.setPixmap(svg_pixmap("warn", PALETTE["warn_text"], 15))
-            self._cube_warn_chip.setVisible(True)
         else:
             self._file_status_icon.setPixmap(svg_pixmap("check", PALETTE["ok"], 15))
-            self._cube_warn_chip.setVisible(False)
+        self._cube_warn_chip.setVisible(doc.is_cube)
+        self._adjust_unavailable_chip.setVisible(adjust_unavailable)
 
-        self._style_name_input.setText(doc.style_name[:31])
+        self._style_name_input.setText(_ascii_style_name(doc.style_name))
         for row in self._sliders:
             row.reset()
         self._sync_controls_state()
+        self._sync_min_height()
         self._render_preview()              # once per load (U-3 note)
 
     def load_file(self, path: Path) -> bool:
@@ -1299,6 +1382,7 @@ class MainWindow(QMainWindow):
         else:
             self._compat_banner.show_content(content)
             self._banner_holder.show()
+        self._sync_min_height()
 
     # ------------------------------------------------------------------
     # Page 1 '호환성 확인': background compatibility run (fail-closed)
@@ -1512,7 +1596,7 @@ class MainWindow(QMainWindow):
     def _on_save_pf3(self) -> None:
         if self._doc is None or self.is_file_busy or self._closing:
             return
-        style_name = self._style_name_input.text().strip() or self._doc.style_name
+        style_name = self._style_name_for_output()
         default_name = f"{style_name}.pf3"
         dst_str, _ = QFileDialog.getSaveFileName(
             self,
@@ -1563,7 +1647,7 @@ class MainWindow(QMainWindow):
                 self._compat_report.error_code if self._compat_report else "compat_unknown"
             )
             return
-        style_name = self._style_name_input.text().strip() or self._doc.style_name
+        style_name = self._style_name_for_output()
         camera_model = self._compat_report.snapshot.camera_model
         self._set_active_step(STEP_REGISTER)
         dlg = RegisterDialog(
