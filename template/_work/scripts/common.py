@@ -84,7 +84,6 @@ def require_images(purpose="", min_n=1):
 #   lens profile (vignetting/distortion), sharpening, lateral CA removal, colour noise reduction.
 CORR_KEYS = ("LensProfileEnable", "Sharpness", "AutoLateralCA", "ColorNoiseReduction")
 CORR_ZERO = {k: "0" for k in CORR_KEYS}                       # base <ID>.xmp, references and every target export
-CORR_LR_DEFAULT = {"LensProfileEnable": "1", "Sharpness": "40", "AutoLateralCA": "1", "ColorNoiseReduction": "25"}
 
 # Adobe-Standard references whose PIXELS were rendered with the lens profile ON. References are exported lens OFF
 # (CORR_ZERO), so the set is empty and the M fit / photo pairs use the full frame:
@@ -218,7 +217,7 @@ def resolve_base_pf3(create=True, dll=None):
     return RUNTIME_BASE_PF3
 
 
-CACHE = WORK / "cache"; RENDERS = WORK / "renders"; REPORTS = WORK / "reports"; PF3_DIR = WORK / "pf3"; LOGS = WORK / "logs"
+CACHE = WORK / "cache"; RENDERS = WORK / "renders"; REPORTS = WORK / "reports"; PF3_DIR = WORK / "pf3"
 ALIGNED = CACHE / "aligned"
 T_PATH = CACHE / "G_T33.npy"             # T: AdobeStd -> target (33^3, sRGB-encoded domain)   (build_T.py)
 LUT_PATH = CACHE / "lut_table33.npy"     # final 33^3 12-bit monotone LUT (Canon base -> target) (build_lut.py)
@@ -226,7 +225,6 @@ LUT_PATH = CACHE / "lut_table33.npy"     # final 33^3 12-bit monotone LUT (Canon
 HALD_IDENTITY = ROOT / "HaldCLUT_Identity.png"         # pure identity Hald (Lightroom input)
 HALD_ADOBE = ROOT / "HaldCLUT_AdobeStandard.tif"       # identity Hald, user's Lightroom export without preset
 HALD_TARGET = ROOT / "HaldCLUT_Identity.tif"           # identity Hald, NEW preset export (per look)
-hald_identity_png, hald_adobe_tif, hald_target_tif = HALD_IDENTITY, HALD_ADOBE, HALD_TARGET
 
 
 def raw(i):
@@ -243,9 +241,23 @@ def tif_adobe(i): return ROOT / f"{i}{REF_TAG}.tif"
 def xmp_adobe(i): return ROOT / f"{i}{REF_TAG}.xmp"
 def render_png(i, style="Standard"): return RENDERS / f"{i}_{style}.png"
 def aligned_adobe(i): return ALIGNED / f"{i}_adobe.npy"
+def target_cache(i, kind): return CACHE / "targets" / f"{i}_{kind}_linAdobe.npy"   # prep_targets.py output
 
 
 TIFS = {"adobe": tif_adobe, "target": tif_target}   # cache kind -> source TIFF
+
+
+def parse_kinds_args(prog, description, argv=None):
+    """[adobe|target ...] [--force] of prep_targets.py / register.py; an unknown kind -> exit 2."""
+    import argparse
+    ap = argparse.ArgumentParser(prog=prog, allow_abbrev=False, description=description)
+    ap.add_argument("kinds", nargs="*", metavar="KIND", help="adobe | target (default: target, + adobe if missing)")
+    ap.add_argument("--force", action="store_true", help="rebuild even if up to date")
+    a = ap.parse_args(argv)
+    bad = [k for k in a.kinds if k not in TIFS]
+    if bad:
+        ap.error(f"알 수 없는 종류 {bad} (허용: {', '.join(TIFS)})")
+    return a
 
 
 # ---------------------------------------------------------------------------------------------------------------

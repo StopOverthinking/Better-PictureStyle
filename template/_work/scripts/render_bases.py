@@ -68,7 +68,6 @@ def render_status(img, style="Standard"):
 
 
 def render_one(img, styles, shifts):
-    import numpy as np
     from PIL import Image
     from dpp import Dpp
     if not common.raw(img).is_file():

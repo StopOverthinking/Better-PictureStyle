@@ -1,8 +1,7 @@
 """Thin DPP4Lib harness (derived from canon_dpp_worker.DppCore) with G0 hooks.
 Run each experiment in its own process: DPP4Lib may crash on bad inputs."""
-import common, ctypes, os, sys, json, time
+import common, ctypes, os
 import numpy as np
-from pathlib import Path
 import canon_dpp_worker as W
 ICC_DIR = common.PSE_DIR / "DPP4Lib" / "icc"
 P=ctypes.c_void_p; U=ctypes.c_uint32

@@ -2,11 +2,10 @@
 import numpy as np
 SRGB2XYZ=np.array([[.4124564,.3575761,.1804375],[.2126729,.7151522,.0721750],[.0193339,.1191920,.9503041]])
 ADOBE2XYZ=np.array([[.5767309,.1855540,.1881852],[.2973769,.6273491,.0752741],[.0270343,.0706872,.9911085]])
-XYZ2SRGB=np.linalg.inv(SRGB2XYZ); ADOBE2SRGB=XYZ2SRGB@ADOBE2XYZ; SRGB2ADOBE=np.linalg.inv(ADOBE2SRGB)
+XYZ2SRGB=np.linalg.inv(SRGB2XYZ); ADOBE2SRGB=XYZ2SRGB@ADOBE2XYZ
 WHITE=np.array([.95047,1.,1.08883])
 AG=563/256
 def adobe_dec(v): return np.sign(v)*np.abs(v)**AG
-def adobe_enc(v): return np.sign(v)*np.abs(v)**(1/AG)
 def srgb_dec(v):
     v=np.asarray(v,dtype=np.float64); a=np.abs(v)
     return np.sign(v)*np.where(a<=.04045,a/12.92,((a+.055)/1.055)**2.4)
@@ -18,11 +17,6 @@ def lin_to_lab(lin, M=SRGB2XYZ):
     f=np.where(xyz>d**3,np.cbrt(np.maximum(xyz,0)),xyz/(3*d*d)+4/29)
     return np.stack([116*f[...,1]-16,500*(f[...,0]-f[...,1]),200*(f[...,1]-f[...,2])],-1)
 def srgb_to_lab(enc): return lin_to_lab(srgb_dec(enc))
-def lab_to_srgb_lin(lab):
-    L,a,b=np.moveaxis(lab,-1,0); fy=(L+16)/116; fx=fy+a/500; fz=fy-b/200; d=6/29
-    finv=lambda f: np.where(f>d,f**3,3*d*d*(f-4/29))
-    xyz=np.stack([finv(fx),finv(fy),finv(fz)],-1)*WHITE
-    return xyz@XYZ2SRGB.T
 def de2000(lab1,lab2):
     L1,a1,b1=np.moveaxis(np.asarray(lab1,dtype=float),-1,0); L2,a2,b2=np.moveaxis(np.asarray(lab2,dtype=float),-1,0)
     C1=np.hypot(a1,b1);C2=np.hypot(a2,b2);cm=(C1+C2)/2;g=.5*(1-np.sqrt(cm**7/(cm**7+25**7)))

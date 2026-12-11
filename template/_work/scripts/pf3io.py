@@ -7,7 +7,6 @@ from pathlib import Path
 import canon_engine as E
 
 N = 33
-TABLE_SIZE = 215628
 
 def _api():
     api = E.EdsCFParse(common.EDS_DLL); api.initialize(); return api
@@ -25,7 +24,7 @@ def read_all(path, props=None):
         try:
             ref = api.create_ref(Path(path), E.OPEN_EXISTING, E.READ); out = {}
             for p in props:
-                rc, dt, sz = prop_size(api, ref, p)
+                rc, _, sz = prop_size(api, ref, p)
                 if rc == 0 and sz: out[p] = api.get_property(ref, p)
             return out
         finally:

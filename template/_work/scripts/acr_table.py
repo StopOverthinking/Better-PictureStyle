@@ -1,5 +1,5 @@
 """Decode Adobe RGBTable (.acr) -> float array [r,g,b,3] in table encoding space."""
-import common, zlib, struct, numpy as np, json, sys
+import zlib, struct, numpy as np, json, sys
 from pathlib import Path
 PRIMS={0:"sRGB",1:"AdobeRGB",2:"ProPhoto",3:"DisplayP3",4:"Rec2020"}
 GAMMAS={0:"linear",1:"sRGB",2:"gamma1.8",3:"gamma2.2",4:"Rec2020"}

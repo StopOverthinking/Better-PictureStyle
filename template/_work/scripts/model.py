@@ -6,7 +6,6 @@ from color import srgb_to_lab, srgb_dec, srgb_enc, de2000
 from data import regions, stats
 
 NFIT = 17
-REG = ["all", "skin", "green", "sky_blue", "gray_axis", "highlight", "shadow"]
 _T = None
 
 
@@ -87,9 +86,10 @@ def _iso_last(a):
     cs = np.concatenate([np.zeros(a.shape[:-1] + (1,)), np.cumsum(a, axis=-1)], axis=-1)
     j = np.arange(n)[:, None]; k = np.arange(n)[None, :]
     M = (cs[..., None, 1:] - cs[..., :-1, None]) / np.maximum(k - j + 1, 1)        # M[..., j, k] = mean(a_j..a_k)
-    M = np.where(k >= j, M, np.inf)
+    M[..., k < j] = np.inf
     S = np.minimum.accumulate(M[..., ::-1], axis=-1)[..., ::-1]                    # S[..., j, i] = min_{k>=i} M[j, k]
-    return np.where(j <= k, S, -np.inf).max(axis=-2)                              # max over j <= i
+    S[..., j > k] = -np.inf
+    return S.max(axis=-2)                                                          # max over j <= i
 
 
 def _iso_axis(a, ax): return np.moveaxis(_iso_last(np.moveaxis(a, ax, -1)), -1, ax)
@@ -243,6 +243,6 @@ def highlight_knee(G, k, ceiling):
 def predict(G33, X): return apply_lut_tetra(G33, X)
 
 
-def region_eval(pred, y, labA):
-    de = de2000(srgb_to_lab(pred), srgb_to_lab(y))
+def region_eval(pred, y, labA, laby=None):
+    de = de2000(srgb_to_lab(pred), srgb_to_lab(y) if laby is None else laby)
     return {k: stats(de, m) for k, m in regions(labA).items()}, de

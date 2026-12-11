@@ -5,7 +5,7 @@ Up-to-date outputs are skipped unless --force. cache/source_manifest.json record
 render PNG each aligned output was derived from: 'target' outputs are rebuilt when there is no record or either input
 changed; 'adobe' outputs without a record (bundled baseline) are kept. prep_targets.py marks the aligned output stale
 when it regenerates an existing input."""
-import common, sys, json, argparse, numpy as np
+import common, sys, json, numpy as np
 from PIL import Image
 from scipy import ndimage
 from color import ADOBE2SRGB, srgb_enc, srgb_dec
@@ -47,49 +47,41 @@ def warp(img,th,_=None,extra=None):
     H,W=img.shape[:2]; xx,yy,dx,dy=field(th,W,H)
     sx=xx+dx; sy=yy+dy
     return np.stack([ndimage.map_coordinates(img[...,c],[sy,sx],order=1,mode="nearest") for c in range(img.shape[2])],-1).astype(np.float32), np.hypot(dx,dy)
-KINDS=("adobe","target")
-def parse_args(argv=None):
-    ap=argparse.ArgumentParser(prog="register.py",allow_abbrev=False,description="align cache/targets/* onto the DPP render geometry")
-    ap.add_argument("kinds",nargs="*",metavar="KIND",help="adobe | target (default: target, + adobe if missing)")
-    ap.add_argument("--force",action="store_true",help="rebuild even if up to date")
-    a=ap.parse_args(argv)
-    bad=[k for k in a.kinds if k not in KINDS]
-    if bad: ap.error(f"알 수 없는 종류 {bad} (허용: {', '.join(KINDS)})")
-    return a
-def sources(img,kind): return [common.CACHE/"targets"/f"{img}_{kind}_linAdobe.npy", common.render_png(img)]
+def parse_args(argv=None): return common.parse_kinds_args("register.py","align cache/targets/* onto the DPP render geometry",argv)
+def sources(img,kind): return [common.target_cache(img,kind), common.render_png(img)]
 def output_status(img,kind):
     """(up_to_date, reason) of cache/aligned/<ID>_<kind>.npy vs its inputs (target kind = strict)."""
     return common.cache_status(common.ALIGNED/f"{img}_{kind}.npy",sources(img,kind),strict=(kind=="target"))
 def main(argv=None):
     a=parse_args(argv); force=a.force
     IMGS=common.require_images("register.py")
-    T=common.CACHE/"targets"; OUT=common.ALIGNED; OUT.mkdir(parents=True,exist_ok=True)
+    OUT=common.ALIGNED; OUT.mkdir(parents=True,exist_ok=True)
     kinds=a.kinds or ["target"]+(["adobe"] if any(not (OUT/f"{i}_adobe.npy").exists() for i in IMGS) else [])
     miss=[i for i in IMGS if not common.render_png(i).exists()]
     if miss: sys.exit(f"renders/<ID>_Standard.png 없음: {miss} -> 먼저 render_bases.py 실행")
     rp=common.REPORTS/"registration.json"; rep=json.load(open(rp)) if rp.exists() else {}
     for img in IMGS:
-        ref=lum_enc_from_srgb8(np.asarray(Image.open(common.RENDERS/f"{img}_Standard.png")).astype(np.float64))
+        ref=lum_enc_from_srgb8(np.asarray(Image.open(common.render_png(img))).astype(np.float64))
         rep.setdefault(img,{})
         for kind in kinds:
             if not force:
                 ok,why=output_status(img,kind)
                 if ok: print(img,kind,f"skip ({why})",flush=True); continue
                 if (OUT/f"{img}_{kind}.npy").exists(): print(img,kind,f"rebuild ({why})",flush=True)
-            src=T/f"{img}_{kind}_linAdobe.npy"
+            src=common.target_cache(img,kind)
             if not src.exists(): sys.exit(f"{src.name} 없음 -> 먼저 prep_targets.py {kind}")
             stamps=[common.source_stamp(s) for s in sources(img,kind)]
             mov_lin=np.load(src); mov=lum_enc_from_linadobe(mov_lin)
             th,_,P,res,keep=estimate(ref,mov)
             for it in range(2):
                 al,disp=warp(mov_lin,th)
-                th2,_,P_,res_,keep_=estimate(ref,lum_enc_from_linadobe(al),tile=96,maxs=16)
+                th2=estimate(ref,lum_enc_from_linadobe(al),tile=96,maxs=16)[0]
                 th=th+th2
             al,disp=warp(mov_lin,th); np.save(OUT/f"{img}_{kind}.npy",al); np.save(OUT/f"{img}_{kind}_theta.npy",th)
             if [common.source_stamp(s) for s in sources(img,kind)]==stamps: common.record_sources(OUT/f"{img}_{kind}.npy",sources(img,kind))
             else: common.invalidate_outputs([OUT/f"{img}_{kind}.npy"],"input changed while registering")
             # verification: re-estimate residual shifts after warp
-            _,_,P2,res2,keep2=estimate(ref,lum_enc_from_linadobe(al),tile=96,maxs=16)
+            P2=estimate(ref,lum_enc_from_linadobe(al),tile=96,maxs=16)[2]
             rep[img][kind]={"tiles":int(len(P)),"inliers":int(keep.sum()),"fit_resid_px_median":float(np.median(res[keep])),
                 "disp_px_max":float(disp.max()),"disp_px_median":float(np.median(disp)),"disp_px_corner_mean":float(np.mean([disp[0,0],disp[0,-1],disp[-1,0],disp[-1,-1]])),
                 "post_warp_shift_px_median":float(np.median(np.hypot(P2[:,2],P2[:,3]))),"post_warp_shift_px_p90":float(np.percentile(np.hypot(P2[:,2],P2[:,3]),90))}

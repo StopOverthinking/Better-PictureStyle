@@ -2,8 +2,7 @@
 Every copy is verified byte-identical (SHA256) and re-validated through Canon EdsCFParse.
 Usage: pack.py [--name NAME]   -> reports/pack_manifest.json
   --name=NAME and --name NAME both work; the name is checked with common.style_name_error (unknown options -> exit 2)."""
-import common, sys, json, shutil, hashlib, argparse
-from pathlib import Path
+import common, sys, json, shutil, argparse
 
 
 def parse_args(argv=None):
@@ -22,11 +21,10 @@ def parse_args(argv=None):
 def main(argv=None):
     a = parse_args(argv)
     import canon_engine as E
-    from pf3io import table_to_array
+    from pf3io import table_to_array, sha256 as sha
     import model as PM
     NAME = a.name
     PACK = common.ROOT / f"{NAME}_PF3_Pack"
-    sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
     srcs = [(f"01_{NAME}_LUT.pf3", common.PF3_DIR / f"{NAME}_LUT.pf3"), (f"02_{NAME}_Native.pf3", common.PF3_DIR / f"{NAME}_Native.pf3")]
     srcs = [(r, s) for r, s in srcs if s.exists()]
     if not srcs: sys.exit(f"pf3/{NAME}_LUT.pf3 없음 -> build_pf3.py --name={NAME} 먼저 실행")

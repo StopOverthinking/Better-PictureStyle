@@ -80,7 +80,7 @@ def parse_args(argv=None):
 def main(argv=None):
     a = parse_args(argv)
     import data, model as PM
-    from color import srgb_to_lab, de2000
+    from color import srgb_to_lab
     BASE, LAMS, NS, KNEE, MONO_MODE = a.base, a.lams, a.samples, a.knee, a.mono
     rng = np.random.default_rng(1234); t0 = time.time()
     def tick(*a): print(f"[{time.time() - t0:6.1f}s]", *a, flush=True)
@@ -96,7 +96,7 @@ def main(argv=None):
         idx = np.flatnonzero(d["valid_M"].ravel()); s = rng.choice(idx, min(NS, idx.size), replace=False)
         d["Xs"], d["Ys"] = d["x"].reshape(-1, 3)[s], d["yA"].reshape(-1, 3)[s]
         v = d["valid"]; d["Xv"] = d["x"][v]; d["labAv"] = d["labA"][v]
-        d["Yref"] = d["yT"][v] if HAS_T else PM.predict(T, d["yA"][v])
+        d["Yref"] = d["yT"][v] if HAS_T else PM.predict(T, d["yA"][v]); d["labYref"] = srgb_to_lab(d["Yref"])
     tick("loaded", BASE, "targets" if HAS_T else "NO target photos (fallback score)")
 
     def fitM(tr, lam): return PM.fit_map(np.concatenate([D[i]["Xs"] for i in tr]), np.concatenate([D[i]["Ys"] for i in tr]), lam)
@@ -104,13 +104,13 @@ def main(argv=None):
     res = {"config": {"base": BASE, "lams": LAMS, "samples_per_img": NS, "knee": KNEE, "mono": MONO_MODE, "score": "dE2000 vs target photos" if HAS_T else "dE2000 vs T(AdobeStd)",
                       "T": str(common.T_PATH.relative_to(common.WORK))}, "loo": {}}
     res["config"]["images"] = IMGS
-    res["canon_original"] = {i: PM.region_eval(D[i]["Xv"], D[i]["Yref"], D[i]["labAv"])[0] for i in IMGS}
+    res["canon_original"] = {i: PM.region_eval(D[i]["Xv"], D[i]["Yref"], D[i]["labAv"], D[i]["labYref"])[0] for i in IMGS}
     if len(IMGS) >= 2:
         for lam in LAMS:
             r = {}
             for k in IMGS:
                 G = PM.compose33(fitM([i for i in IMGS if i != k], lam), T, mono=MONO)
-                r[k] = PM.region_eval(PM.predict(G, D[k]["Xv"]), D[k]["Yref"], D[k]["labAv"])[0]
+                r[k] = PM.region_eval(PM.predict(G, D[k]["Xv"]), D[k]["Yref"], D[k]["labAv"], D[k]["labYref"])[0]
             res["loo"][str(lam)] = {"per_image": r, "mean_all": round(float(np.mean([r[k]["all"]["mean"] for k in r])), 3)}
             tick("lambda", lam, "LOO mean dE", res["loo"][str(lam)]["mean_all"], {k: r[k]["all"]["mean"] for k in r})
         best = min(LAMS, key=lambda l: res["loo"][str(l)]["mean_all"])
@@ -129,7 +129,7 @@ def main(argv=None):
         res["mono_lut"].update(MONO_INFO)
         res["mono_lut"]["off_curve_8bit"] = PM.off_curve_8bit(G, PM.mono_tone_curve(G))
         res["mono_lut"]["all_axes_violations"] = {ch: PM.axis_violations(G[..., c]) for c, ch in enumerate("RGB")}
-    res["in_sample"] = {i: PM.region_eval(PM.predict(G, D[i]["Xv"]), D[i]["Yref"], D[i]["labAv"])[0]["all"] for i in IMGS}
+    res["in_sample"] = {i: PM.region_eval(PM.predict(G, D[i]["Xv"]), D[i]["Yref"], D[i]["labAv"], D[i]["labYref"])[0]["all"] for i in IMGS}
     res["summary"] = {"canon_original_mean": round(float(np.mean([res["canon_original"][i]["all"]["mean"] for i in IMGS])), 3),
                       "loo_mean": res["loo"][str(best)]["mean_all"] if str(best) in res["loo"] else None,
                       "in_sample_mean": round(float(np.mean([res["in_sample"][i]["mean"] for i in IMGS])), 3)}

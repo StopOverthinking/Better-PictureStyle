@@ -1,4 +1,4 @@
-import common, struct, hashlib, sys, json, ctypes
+import common, struct, hashlib, sys
 import numpy as np
 import canon_engine as e
 from pathlib import Path

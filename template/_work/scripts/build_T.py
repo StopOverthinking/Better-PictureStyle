@@ -58,11 +58,6 @@ def _parse_args(argv):
     return a
 
 
-def _grid(n):
-    g = np.linspace(0.0, 1.0, n)
-    return np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)
-
-
 def main(argv=None):
     opt = _parse_args(sys.argv[1:] if argv is None else argv)
     W_HALD = opt.with_photos                  # None = Hald-only T; an explicit 0 really means weight 0
@@ -86,7 +81,7 @@ def main(argv=None):
         fit_lut = None
     else:
         import tifffile
-        from lutfit import fit_lut, apply_lut, apply_lut_tetra
+        from lutfit import fit_lut, apply_lut, apply_lut_tetra, grid
 
         def hald_srgb(path):
             a = tifffile.imread(path).astype(float).reshape(-1, 3) / 65535
@@ -107,7 +102,7 @@ def main(argv=None):
             "mode": "hald",
             "hald_fit_rms_8bit": round(fit_rms, 3),
             "hald_mean_shift_8bit": round(float(np.abs(hout - hin).mean() * 255), 3),
-            "grid_vs_identity_meanabs_8bit": round(float(np.abs(G_base - _grid(N)).mean() * 255), 3),
+            "grid_vs_identity_meanabs_8bit": round(float(np.abs(G_base - grid(N)).mean() * 255), 3),
         }
         print("Hald T:", res, flush=True)
         apply_tetra = apply_lut_tetra
@@ -122,7 +117,7 @@ def main(argv=None):
     elif imgs:
         stale = [f"{i} ({why})" for i in imgs
                  for ok, why in [common.cache_status(common.CACHE / "aligned" / f"{i}_target.npy",
-                                                     [common.CACHE / "targets" / f"{i}_target_linAdobe.npy",
+                                                     [common.target_cache(i, "target"),
                                                       common.render_png(i)], strict=True)] if not ok]
         if stale:
             print("WARN: 정합 target 캐시가 최신이 아닐 수 있습니다: " + ", ".join(stale)

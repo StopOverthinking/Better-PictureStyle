@@ -17,16 +17,17 @@ def apply_lut_tetra(G,X):
     """Tetrahedral interpolation (Canon/most hardware LUTs)."""
     n=G.shape[0]; X=np.asarray(X,dtype=np.float64); sh=X.shape; X=X.reshape(-1,3)
     t=np.clip(X,0,1)*(n-1); i=np.clip(np.floor(t).astype(int),0,n-2); f=t-i; r,g,b=f.T
-    def V(dr,dg,db): return G[i[:,0]+dr,i[:,1]+dg,i[:,2]+db]
-    c000=V(0,0,0);c111=V(1,1,1);out=np.empty_like(X)
+    out=np.empty_like(X)
     conds=[(r>=g)&(g>=b),(r>=b)&(b>g),(b>r)&(r>=g),(g>r)&(r>=b),(g>=b)&(b>r),(b>g)&(g>r)]
     seq=[((1,0,0),(1,1,0),r,g,b),((1,0,0),(1,0,1),r,b,g),((0,0,1),(1,0,1),b,r,g),((0,1,0),(1,1,0),g,r,b),((0,1,0),(0,1,1),g,b,r),((0,0,1),(0,1,1),b,g,r)]
     done=np.zeros(len(X),bool)
     for c,(p1,p2,a,bb,cc) in zip(conds,seq):
         c=c&~done; done|=c
         if not c.any(): continue
-        A,B_,C=a[c,None],bb[c,None],cc[c,None]
-        out[c]=c000[c]+A*(V(*p1)[c]-c000[c])+B_*(V(*p2)[c]-V(*p1)[c])+C*(c111[c]-V(*p2)[c])
+        A,B_,C=a[c,None],bb[c,None],cc[c,None]; ic=i[c]
+        def V(dr,dg,db): return G[ic[:,0]+dr,ic[:,1]+dg,ic[:,2]+db]
+        c000=V(0,0,0); v1=V(*p1); v2=V(*p2)
+        out[c]=c000+A*(v1-c000)+B_*(v2-v1)+C*(V(1,1,1)-v2)
     return out.reshape(sh)
 def laplacian(n):
     N=n**3; rows=[];cols=[];vals=[]; r=0

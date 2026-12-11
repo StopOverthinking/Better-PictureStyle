@@ -236,7 +236,7 @@ def main(argv=None):
                 cent = np.array([np.average(F[lab_ == j], axis=0, weights=wt[lab_ == j]) if (lab_ == j).any() else cent[j] for j in range(kk)])
             mass = np.array([wt[lab_ == j].sum() for j in range(kk)])
             C = []
-            for c, ms in sorted(zip(cent, mass), key=lambda z: -z[1]):
+            for c, _ in sorted(zip(cent, mass), key=lambda z: -z[1]):
                 if len(C) >= k: break
                 h = float(np.degrees(np.arctan2(c[1], c[0])) % 360); s = float(np.hypot(c[0], c[1]) * 50); l = float(c[2] * 50)
                 if any(abs((h - q[0] + 180) % 360 - 180) < min_hue_sep and abs(s - q[1]) < 22 and abs(l - q[2]) < 22 for q in C): continue

@@ -4,29 +4,16 @@ Usage: prep_targets.py [adobe|target ...] [--force]
   'target' outputs are rebuilt whenever <ID>.tif differs (size / mtime) from the stamp recorded in
   cache/source_manifest.json, or no stamp exists; 'adobe' outputs without a stamp are kept (bundled baseline).
   'adobe' is the one-time baseline step for the user's RAWs (<ID>_AdobeStandard.tif -> aligned reference cache)."""
-import common, sys, argparse
-
-KINDS = ("adobe", "target")
+import common, sys
 
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(prog="prep_targets.py", allow_abbrev=False,
-                                 description="TIFF -> linear AdobeRGB cache at DPP render geometry (cache/targets/)")
-    ap.add_argument("kinds", nargs="*", metavar="KIND", help="adobe | target (default: target, + adobe if missing)")
-    ap.add_argument("--force", action="store_true", help="rebuild even if up to date")
-    a = ap.parse_args(argv)
-    bad = [k for k in a.kinds if k not in KINDS]
-    if bad:
-        ap.error(f"알 수 없는 종류 {bad} (허용: {', '.join(KINDS)})")
-    return a
-
-
-def target_cache(img, kind): return common.CACHE / "targets" / f"{img}_{kind}_linAdobe.npy"
+    return common.parse_kinds_args("prep_targets.py", "TIFF -> linear AdobeRGB cache at DPP render geometry (cache/targets/)", argv)
 
 
 def output_status(img, kind):
     """(up_to_date, reason) of cache/targets/<ID>_<kind>_linAdobe.npy vs its source TIFF (target kind = strict)."""
-    return common.cache_status(target_cache(img, kind), [common.TIFS[kind](img)], strict=(kind == "target"))
+    return common.cache_status(common.target_cache(img, kind), [common.TIFS[kind](img)], strict=(kind == "target"))
 
 
 def main(argv=None):
@@ -40,7 +27,7 @@ def main(argv=None):
     for img in IMGS:
         W, H = common.render_size(img)
         for kind in kinds:
-            dst = target_cache(img, kind)
+            dst = common.target_cache(img, kind)
             if not a.force:
                 ok, why = output_status(img, kind)
                 if ok: print(img, kind, f"skip ({why})", flush=True); continue
