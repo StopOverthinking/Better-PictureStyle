@@ -55,7 +55,6 @@ PATH_CONFIRMED_CARRIER_SIZES: dict[int, frozenset[str]] = {
     431616: frozenset({"unvalidated-direct-full33", "canon-full33-direct"}),
 }
 
-ENV_STUDIO_DIR = "BPS_STUDIO_DIR"
 _EOS_HOOK_MODULE = "camera_install.eos_hook"
 
 _DEFAULT_ERROR_BY_STATUS = {
@@ -372,7 +371,6 @@ class ObservationProbe:
         self._installer = None
         self._autofill = None
         self._autofill_dir: Optional[Path] = None
-        self.autofill_path: Optional[Path] = None
 
     # -- public --------------------------------------------------------------
     def cancel(self) -> None:
@@ -477,7 +475,6 @@ class ObservationProbe:
             log.exception("observe autofill could not be created")
             self._stop_autofill()
             return False
-        self.autofill_path = path
         # Announce first, so a quick failure result (-> SELECT_FILE) always arrives after it.
         self._phase(ObservePhase.SELECT_FILE_AUTO)
         try:

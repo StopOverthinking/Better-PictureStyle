@@ -17,16 +17,9 @@ from __future__ import annotations
 # ---------------------------------------------------------------------------
 APP = {
     "title": "Better Picture Style",
-    "subtitle": "",
-    "loading": "준비 중입니다. 잠시만 기다려 주세요.",
-    "button_next": "다음",
-    "button_back": "이전",
     "button_cancel": "취소",
     "button_close": "닫기",
     "button_ok": "OK",
-    "button_retry": "다시 시도",
-    "button_help": "도움말",
-    "disabled_reason_prefix": "지금은 진행할 수 없습니다: {reason}",
     "already_running": "Better Picture Style 이 이미 실행 중입니다. 작업 표시줄에서 열려 있는 창을 확인해 주세요.",
     "startup_failed": (
         "프로그램을 시작하지 못했습니다. 프로그램 파일 일부가 없거나 손상되었을 수 있습니다. "
@@ -35,8 +28,6 @@ APP = {
 }
 
 STEPS = {
-    "indicator": "{current} / {total} 단계: {title}",
-    "total": 4,
     "titles": (
         "준비",
         "호환성 확인",
@@ -114,20 +105,7 @@ EDITOR_BANNER = {
 # 환경 · 카메라 연결 상태
 # ---------------------------------------------------------------------------
 ENVIRONMENT = {
-    "checking": "Canon 소프트웨어를 확인하고 있습니다.",
-    "canon_software_ok": "Canon 소프트웨어 확인됨",
-    "eos_utility_missing": "EOS Utility 3 가 설치되어 있지 않습니다.",
-    "eos_utility_missing_hint": "Canon 공식 홈페이지에서 EOS Utility 3 를 설치한 뒤 이 프로그램을 다시 실행해 주세요.",
-    "canon_software_not_bundled": "이 프로그램은 Canon 소프트웨어를 포함하지 않으며, 이 컴퓨터에 설치된 Canon 소프트웨어를 사용합니다.",
     "save_only_available": "카메라 등록은 할 수 없지만, 파일 조정과 저장은 계속할 수 있습니다.",
-}
-
-CAMERA = {
-    "waiting": "카메라를 USB 케이블로 연결하고 카메라 전원을 켜 주세요.",
-    "not_connected": "카메라가 연결되지 않았습니다. USB 케이블과 카메라 전원을 확인하세요.",
-    "connected": "{model} 이(가) 연결되었습니다",
-    "disconnected_during_work": "카메라 연결이 끊어졌습니다. 케이블을 다시 연결한 뒤 처음부터 진행해 주세요.",
-    "busy_other_program": "다른 프로그램이 카메라를 사용하고 있습니다.",
 }
 
 # ---------------------------------------------------------------------------
@@ -139,7 +117,6 @@ COMPAT = {
     "incompatible": "이 카메라 환경은 아직 지원되지 않습니다",
     "incompatible_detail": "안전을 위해 카메라 등록은 막아 두었습니다. 파일 조정과 저장은 계속할 수 있습니다.",
     "unknown": "이 카메라에 등록할 수 있는지 확인하지 못했습니다",
-    "unknown_detail": "확실하지 않은 상태에서는 등록하지 않습니다. 카메라를 다시 연결한 뒤 다시 확인해 주세요.",
     "button_recheck": "호환성 다시 확인",
     "register_blocked_reason": "호환성 확인을 통과한 카메라에만 등록할 수 있습니다.",
     "register_blocked_checking": "호환성을 확인하는 중입니다. 확인이 끝나면 등록할 수 있습니다.",
@@ -181,16 +158,8 @@ FILE = {
     "dialog_title": "픽처 스타일 파일 선택",
     "dialog_filter": "픽처 스타일 · LUT 파일 (*.pf3 *.cube)",
     "checking": "파일을 확인하고 있습니다.",
-    "pf3_valid": "정상적인 픽처 스타일 파일입니다",
-    "pf3_invalid": "이 파일은 사용할 수 없습니다 (파일이 손상되었거나 지원하지 않는 형식)",
-    "status_ok": "정상",
-    "status_unusable": "사용할 수 없음",
-    "style_name_label": "스타일 이름: {name}",
     "style_name_edit_label": "스타일 이름",
-    "style_name_rule": "영문 · 숫자 · 기호로 31자까지 입력할 수 있습니다.",
-    "style_name_invalid": "스타일 이름에는 영문 · 숫자 · 기호만 31자까지 쓸 수 있습니다.",
     "cube_warning": "일반 .cube 파일은 카메라 색공간 보정이 없어 원본과 색감이 다를 수 있으며, Log용 LUT는 색이 깨질 수 있습니다.",
-    "cube_warning_dismiss": "알겠습니다",
     "no_file_selected": "아직 선택한 파일이 없습니다.",
 }
 
@@ -199,13 +168,10 @@ FILE = {
 # ---------------------------------------------------------------------------
 PREVIEW = {
     "notice": "참고용 미리보기",
-    "samples": ("인물", "풍경", "실내"),
     "button_open_image": "내 사진 불러오기 (JPEG · PNG)",
     "image_filter": "사진 파일 (*.jpg *.jpeg *.png)",
     "toggle_before": "적용 전",
     "toggle_after": "적용 후",
-    "toggle_label": "전후 비교",
-    "rendering": "미리보기를 만들고 있습니다.",
 }
 
 # ---------------------------------------------------------------------------
@@ -220,12 +186,10 @@ ADJUST = {
     "reset": "초기화",
     "strength_value": "{value}%",
     "signed_value": "{value:+d}",
-    "button_save": "수정본 PF3 파일로 저장",
     "save_dialog_title": "수정본 저장",
     "save_filter": "픽처 스타일 파일 (*.pf3)",
     "saving": "파일을 저장하고 있습니다.",
     "saved": "저장했습니다: {file_name}",
-    "save_without_camera_note": "카메라가 연결되지 않아도 파일은 저장할 수 있습니다.",
 }
 
 # ---------------------------------------------------------------------------
@@ -237,7 +201,6 @@ REGISTER = {
     "slot_names": ("사용자 정의 1", "사용자 정의 2", "사용자 정의 3"),
     "slot_target": "{slot} 에 등록합니다",
     "slot_target_hint": "EOS Utility 3 에서도 같은 번호의 [사용자 설정 {number}] 탭을 골라 주세요.",
-    "precheck_title": "등록 전에 확인해 주세요",
     "precheck_standard": "카메라의 현재 픽처 스타일을 [표준(Standard)] 으로 두는 것을 권장합니다.",
     "precheck_overwrite": "선택한 슬롯에 이미 등록된 스타일은 새 스타일로 바뀝니다.",
     "precheck_do_not_unplug": "등록이 끝날 때까지 케이블을 뽑거나 카메라를 끄지 마세요.",
@@ -253,9 +216,6 @@ REGISTER = {
     "autofill_manual": "자동 입력이 되지 않았습니다. 아래 [파일 위치 복사] 를 누르고 파일 선택 창의 [파일 이름] 칸에 붙여 넣은 뒤 [열기] 를 눌러 주세요.",
     "autofill_preload_failed": "등록 창 준비가 늦어지고 있습니다. 폴더 아이콘으로 아래 준비된 파일을 한 번 선택하면 준비가 끝납니다.",
     "slot_mismatch": "선택한 {requested} 이(가) 아니라 {actual} 에 등록되었습니다. EOS Utility 3 에서 다른 탭이 골라져 있었을 수 있으니, 필요하면 아래 [원래대로 되돌리는 방법] 을 참고해 주세요.",
-    "verifying": "등록할 파일이 올바른지 확인하고 있습니다.",
-    "verified": "등록할 파일 확인을 마쳤습니다.",
-    "in_progress": "등록 중입니다. 케이블을 뽑거나 카메라를 끄지 마세요.",
     "done": "카메라 메뉴 > 픽처 스타일 > {slot} 에서 선택하세요",
     "rollback_title": "원래대로 되돌리는 방법",
     "rollback_guide": (
@@ -264,7 +224,6 @@ REGISTER = {
         "픽처 스타일 항목을 [표준] 등 기본 스타일로 바꾸면 원래 상태로 돌아갑니다.",
     ),
     "pc_software_note": "이 스타일은 카메라용으로 만들어졌으며, PC 현상 소프트웨어(DPP 등)에서는 같은 색이 보장되지 않습니다.",
-    "no_shooting_note": "이 프로그램은 사진을 찍지 않습니다. 결과는 카메라로 직접 촬영해 확인해 주세요.",
     "prepared_file_hint": "자동 입력이 안 되면 직접 고를 수 있습니다.",
     "button_copy_location": "파일 위치 복사",
     "copy_location_done": "파일 위치를 복사했습니다. EOS Utility 3 의 파일 선택 창에서 [파일 이름] 칸에 붙여 넣고 [열기] 를 누르세요.",
@@ -276,8 +235,6 @@ REGISTER = {
 # ---------------------------------------------------------------------------
 ENV_INFO = {
     "section_title": "환경 정보",
-    "show": "환경 정보 보기",
-    "hide": "환경 정보 숨기기",
     "camera_model": "카메라 모델",
     "firmware_version": "펌웨어 버전",
     "eos_utility_version": "EOS Utility 버전",
@@ -288,7 +245,6 @@ ENV_INFO = {
 DIAGNOSTICS = {
     "button": "문제 신고용 파일 만들기",
     "description": "개인 정보를 지운 확인용 파일을 만듭니다. 파일은 자동으로 전송되지 않습니다.",
-    "creating": "문제 신고용 파일을 만들고 있습니다.",
     "created": "문제 신고용 파일을 만들었습니다: {file_name}",
 }
 
@@ -451,9 +407,3 @@ def error_message(code: str) -> str:
     """오류 코드를 화면 표시용 두 문장으로 변환한다. 모르는 코드는 일반 오류 문구로 대체한다."""
     what, todo = ERRORS.get(code, ERRORS["unexpected"])
     return f"{what} {todo}"
-
-
-def step_indicator(index: int) -> str:
-    """index: 1부터 시작하는 단계 번호."""
-    titles = STEPS["titles"]
-    return STEPS["indicator"].format(current=index, total=len(titles), title=titles[index - 1])

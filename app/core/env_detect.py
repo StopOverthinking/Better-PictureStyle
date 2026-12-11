@@ -52,14 +52,6 @@ class DllInfo:
     def version(self) -> Optional[str]:
         return self.file_version
 
-    @property
-    def is_x86(self) -> bool:
-        return self.machine == MACHINE_X86
-
-    @property
-    def is_x64(self) -> bool:
-        return self.machine == MACHINE_AMD64
-
 
 @dataclass(frozen=True)
 class Eu3Info:

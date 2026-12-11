@@ -190,7 +190,6 @@ class RegisterDialog(QDialog):
         self._selected_slot = 1
         self._session: Optional[RegistrationSession] = None
         self._prepared_path: Optional[Path] = None
-        self._autofill_status: Optional[str] = None
         self._finished_view = False
 
         self.setWindowTitle(strings_ko.REGISTER["dialog_title"])
@@ -557,7 +556,6 @@ class RegisterDialog(QDialog):
         key, color = texts.get(status, ("autofill_waiting", PALETTE["text_muted"]))
         self._autofill_lbl.setText(strings_ko.REGISTER[key])
         self._autofill_lbl.setStyleSheet(f"color: {color}; font-size: 11.5px;")
-        self._autofill_status = status
 
     def _start_registration(self) -> None:
         self._stack.setCurrentIndex(1)

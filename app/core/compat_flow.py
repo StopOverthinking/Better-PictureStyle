@@ -286,10 +286,6 @@ class ConnectionStatus:
     def ready(self) -> bool:
         return self.state is ConnectionState.READY
 
-    @property
-    def camera_connected(self) -> bool:
-        return self.camera is not None
-
 
 def probe_camera_connection(*, env_fn: Callable[[], Optional[CanonEnvironment]] = discover_canon_environment,
                             camera_detector: Callable[[], CameraDetection] = detect_cameras,

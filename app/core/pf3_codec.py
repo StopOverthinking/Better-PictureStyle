@@ -245,14 +245,6 @@ def check_properties(props: Mapping[int, bytes]) -> None:
 # ---------------------------------------------------------------------------
 # ASCII work directory (EdsCFParse takes an ANSI char* path)
 # ---------------------------------------------------------------------------
-def _is_ascii(text: str) -> bool:
-    try:
-        text.encode("ascii")
-        return True
-    except UnicodeEncodeError:
-        return False
-
-
 def ascii_work_dir() -> Path:
     candidates = [Path(tempfile.gettempdir()) / "canon_pf3_studio"]
     for env in ("ProgramData", "PUBLIC"):
@@ -260,7 +252,7 @@ def ascii_work_dir() -> Path:
             candidates.append(Path(os.environ[env]) / "BetterPictureStyle" / "tmp")
     candidates.append(Path(os.environ.get("SystemDrive", "C:") + "\\") / "CanonPF3Temp")
     for candidate in candidates:
-        if not _is_ascii(str(candidate)):
+        if not str(candidate).isascii():
             continue
         try:
             candidate.mkdir(parents=True, exist_ok=True)
@@ -621,7 +613,7 @@ class EdsCFParseCodec:
         validate_pf3_envelope(path)
         wanted = list(PROPERTY_ORDER if wanted is None else wanted)
         with _EDS_LOCK:
-            if _is_ascii(str(path)):
+            if str(path).isascii():
                 return self._backend.read_all(path, wanted)
             # Non-ASCII source path: read from an ASCII temp copy.
             tmp = ascii_work_dir() / f"rd_{uuid.uuid4().hex}.pf3"

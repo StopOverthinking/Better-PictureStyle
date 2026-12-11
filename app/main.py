@@ -23,7 +23,6 @@ EXIT_STARTUP_FAILED = 2
 _UI_MODULE_NAMES = frozenset({"app.ui", "app.ui.main_window"})
 
 _window_factory: Optional[Callable[[list[str]], int]] = None
-_mutex_handle = None
 
 log = logging.getLogger("app.main")   # child of the ``app`` logger -> rotating app.log
 

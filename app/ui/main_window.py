@@ -757,8 +757,9 @@ class MainWindow(QMainWindow):
         self._s_brightness = _SliderRow("brightness", strings_ko.ADJUST["brightness"], -50, 50, 0)
         self._s_contrast = _SliderRow("contrast", strings_ko.ADJUST["contrast"], -50, 50, 0)
         self._s_saturation = _SliderRow("saturation", strings_ko.ADJUST["saturation"], -50, 50, 0)
+        self._sliders = (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation)
 
-        for row in (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation):
+        for row in self._sliders:
             row.value_changed.connect(self._on_slider_changed)
             lay.addWidget(row)
 
@@ -890,7 +891,7 @@ class MainWindow(QMainWindow):
     def _sync_controls_state(self) -> None:
         has_doc = self._doc is not None
         can_adjust = has_doc and (self._doc.is_cube or self._doc.props is not None)
-        for row in (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation):
+        for row in self._sliders:
             row.setEnabled(can_adjust)
         self._style_name_input.setEnabled(has_doc)
         self._reset_btn.setEnabled(can_adjust and not self._current_adjustments().is_identity)
@@ -998,7 +999,7 @@ class MainWindow(QMainWindow):
             self._cube_warn_chip.setVisible(False)
 
         self._style_name_input.setText(doc.style_name[:31])
-        for row in (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation):
+        for row in self._sliders:
             row.reset()
         self._sync_controls_state()
         self._render_preview()              # once per load (U-3 note)
@@ -1135,7 +1136,7 @@ class MainWindow(QMainWindow):
         self._render_preview()
 
     def _on_reset_adjustments(self) -> None:
-        for row in (self._s_strength, self._s_brightness, self._s_contrast, self._s_saturation):
+        for row in self._sliders:
             row.reset()
         self._sync_controls_state()
         self._render_preview()

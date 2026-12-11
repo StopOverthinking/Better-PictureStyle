@@ -30,7 +30,6 @@ from typing import Callable, Optional
 log = logging.getLogger(__name__)
 
 COMPILER_MODULE_NAME = "EdsCFParse.dll"
-EU3_EXECUTABLE_NAME = "eos utility 3.exe"
 
 # Statuses reported by the script / the preloader.
 STATUS_ALREADY_LOADED = "already_loaded"

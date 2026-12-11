@@ -333,8 +333,6 @@ class CompatPage(QWidget):
     retry_requested = Signal()            # [다시 확인] after a blocked result
     edit_only_requested = Signal()        # [카메라 없이 편집만 하기]
 
-    MODES = ("idle", "checking", "cancelling", "success", "skip", "failure")
-
     def __init__(self, parent: Optional[QWidget] = None, *, skip_anim_ms: int = 1200,
                  success_advance_ms: int = 900) -> None:
         super().__init__(parent)

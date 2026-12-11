@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 
 from app.core import strings_ko
 from app.core.compat_cache import CompatibilityStatus
-from app.core.compat_flow import CheckPhase, CompatibilityRunResult
+from app.core.compat_flow import CheckPhase
 from app.core.registrar import CompatibilityReport
 from app.ui.icons import svg_pixmap
 from app.ui.theme import PALETTE
@@ -93,10 +93,6 @@ def content_for_report(report: Optional[CompatibilityReport]) -> BannerContent:
                              can_retry=True, can_dismiss=True)
     return BannerContent("warn", c["unknown"], message, strings_ko.ENVIRONMENT["save_only_available"],
                          can_retry=True, can_dismiss=True)
-
-
-def content_for_result(result: Optional[CompatibilityRunResult]) -> BannerContent:
-    return content_for_report(result.report if result is not None else None)
 
 
 def content_for_editor(report: Optional[CompatibilityReport]) -> Optional[BannerContent]:
@@ -234,5 +230,5 @@ class CompatBanner(QFrame):
 
 __all__ = [
     "BannerContent", "PillState", "CompatBanner", "content_for_phase", "content_for_cancelling",
-    "content_for_report", "content_for_result", "content_for_editor", "pill_state", "register_block_reason",
+    "content_for_report", "content_for_editor", "pill_state", "register_block_reason",
 ]
