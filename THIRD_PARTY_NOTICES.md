@@ -31,9 +31,11 @@
   `REGRESSION_TESTS.py`, `camera_install/direct_edsdk.py`, `camera_install/direct_edsdk_extension.js`,
   `camera_install/dynamic_camera_agent.js`, `camera_install/eos_hook.py`, `camera_install/rp_payload.py`,
   `canon_engine.py` 7개입니다(`git diff --numstat` 기준 +387 / -68 줄, `studio/UPSTREAM_INFO.md` 기록).
-- **이 저장소에서 수정한 원본 파일**: `studio/UI_SMOKE_TEST.py` (커밋 `df1b268`, 점검용 RAW 경로를 환경변수로 지정).
+- **이 저장소에서 수정한 원본 파일**: `studio/UI_SMOKE_TEST.py` (커밋 `df1b268`, 점검용 RAW 경로를 환경변수로 지정),
+  `studio/camera_install/eos_hook.py` (커밋 `95788d6`, 읽기 전용 관찰 모드 fail-closed · 세션 정리),
+  `studio/canon_dpp_worker.py` (커밋 `a43e421`, RAW 경로를 ANSI 코드페이지로 인코딩 · 8.3 경로 폴백).
 - **이 저장소에서 추가한 파일**: `studio/UPSTREAM_INFO.md`, `studio/requirements-lock.txt`, `studio/NOTICE.md`, `template/_work/vendor/NOTICE.md`.
-- **`template/_work/vendor/`**: 6개 파일은 같은 이름의 `studio/` 파일과 바이트 단위로 동일한 사본입니다(위 로컬 수정이 포함된 `canon_engine.py` 포함).
+- **`template/_work/vendor/`**: 6개 파일은 같은 이름의 `studio/` 파일과 바이트 단위로 동일한 사본입니다(위 로컬 수정이 포함된 `canon_engine.py`, 이 저장소에서 수정한 `canon_dpp_worker.py` 포함).
 - 원본과 비교하는 방법은 [`studio/UPSTREAM_INFO.md`](studio/UPSTREAM_INFO.md) 를 참고하세요.
 
 ### 1.3 이 프로젝트에서의 사용 방식

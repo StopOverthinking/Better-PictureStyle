@@ -2,6 +2,8 @@
 
 커밋 `35fb445` 기준으로 저장소 전체 코드를 읽고, 기능 추가가 아닌 **안정화 · 최적화** 관점에서 고쳐야 할 점을 정리한 문서입니다. 코드 수정은 하지 않았고, 이 문서가 유일한 변경입니다.
 
+> 문서 상태: 커밋 `35fb445` 시점의 검토 기록입니다. 상위 항목의 수정 결과와 실기 확인 체크리스트는 [`hardening-changes-and-device-checklist.md`](hardening-changes-and-device-checklist.md), 현재 Track B 규칙은 [`AGENTS.md`](../AGENTS.md) 를 따릅니다.
+
 - 범위: `app/`(Track A 앱), `template/_work/scripts/`(Track B 파이프라인), `studio/` 공유 엔진과 `studio/camera_install/`, `camera-register/`, `setup.ps1`, 빌드 · 테스트 구성.
 - 제외: 스타일 취향, 신규 기능, [`product-direction.md`](product-direction.md) §5 비목표에 해당하는 모든 것.
 - 촬영 경로 점검: 셔터 · 테더 · 라이브뷰를 동작시키는 호출(`EdsSendCommand`, TakePicture 등)은 어디에도 없습니다. `EdsSendStatusCommand` 는 UI 잠금/해제 용도입니다.

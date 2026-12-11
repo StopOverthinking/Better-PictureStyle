@@ -36,8 +36,9 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
    ├─ renders\        RAW 의 DPP4Lib 베이스 렌더 <ID>_{Standard,Neutral,Faithful}.png (기준 사진 6장 포함, 추가 RAW 는 render_bases.py)
    ├─ cache\aligned\  Adobe Standard 기준본 정합 캐시 <ID>_adobe.npy (기준 사진 4개 포함, 추가 RAW 는 prep_targets.py adobe → register.py adobe)
    ├─ cache\          그 외 G_T33.npy, lut_table33.npy, targets\ 등 (실행 시 생성)
-   ├─ pf3\  reports\  logs\  pack_src\  ref_pf2\   실행 시 채워지는 작업 폴더
-   └─ studio_root\    Canon Style Studio 포터블 루트 (빈 폴더, 지우지 말 것)
+   ├─ pf3\  reports\  logs\   실행 시 채워지는 작업 폴더 (PF3 산출물 · 리포트 · 로그)
+   ├─ pack_src\  ref_pf2\     현재 스크립트가 쓰지 않는 빈 폴더 (.gitkeep 으로 유지, 팩은 루트 <STYLE>_PF3_Pack\ 에 생성)
+   └─ studio_root\    Canon Style Studio 포터블 루트: vendor 엔진(canon_runtime)의 쓰기 루트 (common.py 가 CANON_STYLE_STUDIO_PORTABLE_ROOT 로 지정, 실행 중 app_data\ 등이 생길 수 있음, 지우지 말 것)
 ```
 
 | 이름 | 의미 | 출처 | `common.py` |
@@ -87,6 +88,8 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
 ---
 
 ## 2. 절대 규칙
+요약본이다. 기준은 [`../AGENTS.md`](../AGENTS.md) §5 · §6 이며, 다르면 그쪽을 따른다.
+
 1. RAW(①, 기준 사진 · 추가 RAW)와 ②' 사본은 스크립트가 읽기만 한다. ①' `<ID>.xmp` 와 ②④ 기준본도 스크립트가 쓰지 않으며, 사용자는 4개 0 설정(`LensProfileEnable`/`Sharpness`/`AutoLateralCA`/`ColorNoiseReduction`)을 유지한다(프리셋 적용으로 Lightroom 이 사이드카를 갱신하는 것은 허용). ③ `HaldCLUT_Identity.png` 는 수정하지 않는다.
 2. 스크립트는 `_work` 안에만 쓴다. 예외: `pack.py` → 루트에 `<STYLE>_PF3_Pack\` 생성.
 3. 카메라 등록 도구 폴더 `../camera-register/` 의 파일은 **읽기/실행만** 한다(수정 금지).
@@ -98,6 +101,8 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
 ---
 
 ## 3. 파이프라인 (`_work\scripts`, 실행 순서)
+
+단계별 성공 판정과 실행 규칙(자동 품질 분기 · 로그 · 완료 게이트)의 기준은 [`../AGENTS.md`](../AGENTS.md) §0 · §3 이다. 아래 표는 각 스크립트의 역할 · 산출물 · 옵션 상세다.
 
 작업 디렉터리: `cd template\_work\scripts`, 파이썬: `..\.venv\Scripts\python.exe` (아래에선 `py` 로 표기)
 스타일 이름: `set PF3_STYLE_NAME=MyFilm_v1` (ASCII, 31자 이하) 또는 각 스크립트에 `--name=MyFilm_v1`.
@@ -117,10 +122,10 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
 | 5 | `py build_lut.py [--base=Standard] [--knee=0.85:233] [--mono=auto\|on\|off]` | 최종 LUT = q12(monotone(T∘M)) (M: Canon 베이스 → Adobe Standard, 기준 데이터로 학습). 모노크롬(순수 흑백 · 단일 토닝) 타겟은 `--mono=auto`(기본)가 자동 감지해 3축 단조 휘도 `Y` + 그레이축 1D 토닝 커브로 투영(피사체 잔색 `0.0` · 의도된 틴트 보존) → `cache\lut_table33.npy`, `reports\lut_build.json` | 무거움 |
 | 6 | `py build_pf3.py --name=MyFilm_v1 [--sharpness=2:2:3]` | 베이스 템플릿(`common.resolve_base_pf3()`)에 0x40001070/71 기록 → `pf3\MyFilm_v1_LUT.pf3` (434,511 B). 모노크롬 LUT(`lut_build.json` `mono_applied=true`)는 베이스 테이블 합성 시에도 동일 1D 토닝 커브로 재투영해 잔색 재유입을 차단. 베이스에 샤프니스가 없으면(런타임 베이스) `--sharpness=강도:세밀도:임계값` 적용(기본 `2:2:3`) | 보통 |
 | 6b | `py build_pf3.py --name=... --native` | (선택) Native PF3. `native_calib.py` 결과와 기준 사진 2장 이상 필요 — 아래 주의 참고 | 무거움 |
-| 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png` | 보통 |
+| 7 | `py preview_grid.py` | 오프라인 미리보기 (베이스 / 타깃 / LUT 예측 / ΔE 히트맵) → `reports\preview_grid.png`, `reports\preview_stats.json` | 보통 |
 | 8 | `py check_pf3.py ..\pf3\MyFilm_v1_LUT.pf3` | PF3 규격 + Canon DLL 판독 + 단조성 검사 (인자 없이 실행하면 베이스 템플릿 검사) | 가벼움 |
 | 9 | `py validate_for_camera.py ..\pf3\MyFilm_v1_LUT.pf3` | 카메라 등록 사전 규격 검증 (저장소 `camera-register/` AST 검증 또는 단독 배포 내장 규격) | 가벼움 |
-| 10 | `py pack.py --name=MyFilm_v1` | 루트 `MyFilm_v1_PF3_Pack\` 로 복사 + SHA256/DLL 재검증 → `reports\pack_manifest.json` | 가벼움 |
+| 10 | `py pack.py --name=MyFilm_v1` | 루트 `MyFilm_v1_PF3_Pack\` 로 복사(`01_MyFilm_v1_LUT.pf3`, Native 가 있으면 `02_MyFilm_v1_Native.pf3`) + SHA256/DLL 재검증 → `reports\pack_manifest.json` | 가벼움 |
 
 보조 모듈(직접 실행 안 함): `common.py`(경로·자동탐색·명명, RAW 탐색, 베이스 PF3 결정, `crs:*` XMP 읽기 헬퍼), `data.py`(정합 데이터 로드), `color.py`, `lutfit.py`, `model.py`, `pf3io.py`, `dpp.py`, `acr_table.py`(.acr RGBTable 디코더), `xmp_profile.py`(Adobe 크리에이티브 프로필 XMP `crs:RGBTable` 임포터), `native_model.py`, `lcp.py`(렌즈 비네팅 모델, 고급/선택), `pf3_dump.py`(PF3 덤프), `native_calib.py`(Native 전용 1회 보정). 배포 도구: `build_track_b_release.py`(Track B 단독 ZIP 빌드 · 감사).
 
@@ -136,7 +141,7 @@ AI 에이전트의 진입 문서는 저장소 루트 [`../AGENTS.md`](../AGENTS.
 | 헤더 | `bytes[4:7] == b"PSP"` |
 | 베이스 템플릿 | `common.resolve_base_pf3()`: `_work\ref_pf3\PSE_Standard.pf3`(사용자 저장본) 우선, 없으면 `_work\ref_pf3\runtime_Standard.pf3`(설치된 `EdsCFParse.dll` 로 생성 · 매번 재검증). base id 0x114 = `0x81` Standard |
 | LUT 테이블 | `0x40001070`, `0x40001071` — 12-bit, 3채널, 33³ (헤더 `<HHH>` = `(12, 3, 33)`), 채널별 단조 |
-| 기본 파라미터 0x115 | contrast / saturation / color tone = 0, 샤프니스는 베이스 값 유지(베이스에 없으면 `--sharpness`, 기본 `2:2:3`) |
+| 기본 파라미터 0x115 | contrast / saturation / color tone = 0, 샤프니스는 베이스 값 유지(베이스에 없으면 `--sharpness`, 기본 `2:2:3`). 32바이트 레이아웃(`vendor\canon_engine.py` `modify_basic_0115`): offset `0` contrast, `4` sharp_strength, `8` saturation, `12` color tone, `24` fineness, `28` threshold |
 | 스타일 이름 | ASCII, 31자 이하 |
 | 판독 검증 | 사용자 PC 에 설치된 Canon Picture Style Editor 의 `EdsCFParse.dll` 로 열려야 함 (`check_pf3.py`, `CANON_PSE_DIR` 로 경로 지정 가능) |
 

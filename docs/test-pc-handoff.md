@@ -2,6 +2,7 @@
 
 - 작성일: 2026-12-09
 - 기준 커밋: Track A 완료(`afdf2a8`) + Track B 구현 완료(`783f3ce`)
+- 문서 상태: 위 커밋 기준 검증 기록입니다. 현재 Track B 절차는 [`AGENTS.md`](../AGENTS.md), 최신 실기 확인 체크리스트는 [`hardening-changes-and-device-checklist.md`](hardening-changes-and-device-checklist.md) 3절을 따릅니다.
 - 대상 환경: **Canon 소프트웨어(Picture Style Editor / EOS Utility 3 / DPP4)와 테스트용 `.xmp` 크리에이티브 프로필 · `.pf3` 파일이 준비된 Windows PC**
 
 개발 PC에는 Canon 소프트웨어가 설치되어 있지 않아, 순수 Python 로직 · 모킹 · 패키징 분리 감사까지만 검증을 마쳤습니다.

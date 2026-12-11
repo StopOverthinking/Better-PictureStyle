@@ -1,6 +1,6 @@
 # 안정화 수정 내역과 실기 확인 체크리스트 (2026-12-10)
 
-[`code-hardening-review.md`](code-hardening-review.md) 의 우선순위 상위 항목을 수정한 결과입니다. 커밋 `35fb445` 위의 작업 트리 변경이며, 아직 커밋하지 않았습니다.
+[`code-hardening-review.md`](code-hardening-review.md) 의 우선순위 상위 항목을 수정한 결과입니다. 커밋 `35fb445` 위의 작업 트리 변경으로 작성했으며, 이후 커밋 `95788d6`(`studio/camera_install/` · `camera-register/`) · `65f15a3`(`app/`) · `a43e421`(Track B) 로 반영되었습니다.
 
 - 자동 테스트: `app/tests` 382개 통과(기존 293 + 신규 89), `template/_work/tests` 73개 통과(기존 45 + 신규 28).
 - 기존 산출물 회귀: `template/_work/pf3/` 의 PF3 4개가 강화된 `check_pf3.py` 를 그대로 통과합니다.

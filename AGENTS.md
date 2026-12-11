@@ -76,7 +76,7 @@
 
 4. `preview_grid.py` 로 새 미리보기를 만들고 이전 버전 스냅샷과 ΔE2000 · 미리보기를 비교해 보고에 포함한 뒤, P4 게이트를 모두 재통과시키고 P5 형식으로 보고합니다.
 
-> 옵션 값은 반드시 `--옵션=값` 형식으로 씁니다(`build_lut.py` · `build_pf3.py` · `pack.py` 는 공백으로 구분한 값을 무시합니다. 예외: `build_T.py --from-xmp <경로>` 는 두 형식 모두 허용).
+> 옵션 값은 반드시 `--옵션=값` 형식으로 씁니다(문서 · 로그 · 보고의 통일 표기입니다. `build_T.py` · `build_lut.py` · `build_pf3.py` · `pack.py` 는 argparse 로 공백 구분 형식도 받지만 문서에는 쓰지 않습니다).
 
 ---
 
@@ -142,9 +142,9 @@
 
 | 환경변수 | 용도 | 기본 동작 (미설정 시) |
 |---|---|---|
-| `CANON_PSE_DIR` | Canon Picture Style Editor 설치 폴더 | `canon_runtime.discover_pse()` 및 `Program Files\Canon\Picture Style Editor` 자동 탐색 |
+| `CANON_PSE_DIR` | Canon Picture Style Editor 설치 폴더 | `CANON_STYLE_STUDIO_PSE_DIR` → `canon_runtime.discover_pse()` → `Program Files` · `Program Files (x86)` 의 `Canon\Picture Style Editor` 자동 탐색 |
 | `CANON_REGISTER_CLI` | 카메라 등록 사전검증 스크립트 경로 | 저장소 상대경로 `camera-register/_scripts/register_pf3_cli.py`, 단독 배포 시 내장 규격 |
-| `ADOBE_LCP_DIR` | Adobe 렌즈 프로필 폴더(선택 · 고급) | `%PROGRAMDATA%\Adobe\CameraRaw\LensProfiles\1.0\Sigma\Canon` |
+| `ADOBE_LCP_DIR` | Adobe 렌즈 프로필 폴더(선택 · 고급) | `%PROGRAMDATA%\Adobe\CameraRaw\LensProfiles\1.0` (하위 폴더에서 사진의 렌즈와 일치하는 `.lcp` 를 재귀 탐색) |
 | `PF3_STYLE_NAME` | 기본 스타일 이름 (ASCII 31자 이내) | `NewStyle` (`--name` 인자 우선) |
 
 환경이 준비되지 않았으면(`check_env.py` 가 venv · 패키지 · Canon DLL 문제 보고) 저장소 루트에서 `powershell -ExecutionPolicy Bypass -File .\setup.ps1 -TrackBOnly` 를 실행합니다(기준 사진 Release 에셋 복원 · SHA-256 검증, 가상환경 생성, Canon 소프트웨어 · 입력 상태 요약; 에셋 다운로드 생략은 `-SkipAssets`). Canon 소프트웨어 미설치는 사용자가 설치해야 하므로 P1 방식으로 안내합니다.

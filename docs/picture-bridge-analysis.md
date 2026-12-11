@@ -1,6 +1,7 @@
 # Picture Bridge v1.1 ↔ canon-pf3-studio 기술 비교 분석 및 발전 제언
 
 - 작성일: 2026-12-09
+- 문서 상태: 작성일 시점의 분석 기록입니다(이후 코드 변경은 반영하지 않음). 현재 Track B 규칙 · 명령은 [`AGENTS.md`](../AGENTS.md) 를 따릅니다.
 - 비교 대상
   - **Picture Bridge v1.1** — GitHub `Limetoniccc/Picture_Bridge`, 제작자 LimeT, MIT 라이선스. 이하 **PB**.
     분석에 쓴 소스: `pf3_native.py`, `canon_fit.py`, `canon_render.py`, `xmp_bridge.py`, `lut_classifier.py`,

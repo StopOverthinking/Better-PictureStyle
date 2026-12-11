@@ -10,6 +10,7 @@ __pycache__/
 
 # 개인 로컬 설정 / OS 부산물
 .claude/
+.mixdog/
 *.lnk
 Thumbs.db
 desktop.ini
